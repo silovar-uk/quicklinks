@@ -17,7 +17,7 @@ const ICON = {
 };
 
 // 画面だけのはたらき(検索欄の値・引き出し・見る長さ・選択中など)。保存データには入れない
-const U = { view: 'links', drawer: 'ALL', kind: 'all', query: '', active: -1, sel: null, organize: false, scroll: {} };
+const U = { videoMinutes: 0, view: 'links', drawer: 'ALL', kind: 'all', query: '', active: -1, sel: null, organize: false, scroll: {} };
 const mqHand = matchMedia('(max-width: 899px)');
 const hand = () => mqHand.matches;
 const find = (kind, id) => (kind === 'link' ? state.items : state.promptMemos).find(x => x.id === id);
@@ -193,12 +193,27 @@ function urlPreview(url) {
     return { host, path: [...shown, ...(rest.length > 2 ? ['…'] : [])].join(' › ') };
   }
 }
+function videoCardHtml(video,url,{thumb=true,chapters=false}={}) {
+  const v=normalizeVideo(video,url);
+  if(!youtubeVideoId(url))return '';
+  if(!v || !hasVideoDetails(v,url))return '<span class="video-facts video-unknown">動画情報は未取得</span>';
+  const facts=[v.channel,formatVideoDuration(v.durationSeconds),v.publishedAt?.slice(0,10)].filter(Boolean);
+  const image=thumb&&v.thumbnailUrl ? '<img class="video-thumb" src="'+escapeHtml(v.thumbnailUrl)+'" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async">' : '';
+  const chapterList=chapters&&v.chapters.length ? '<div class="video-chapters"><h3>投稿者のチャプター</h3>'+v.chapters.map(c=>'<a class="video-chapter" href="https://www.youtube.com/watch?v='+encodeURIComponent(v.id)+'&amp;t='+c.seconds+'s" target="_blank" rel="noopener"><span>'+escapeHtml(formatVideoDuration(c.seconds)||'0:00')+'</span>'+escapeHtml(c.title)+'</a>').join('')+'</div>' : '';
+  return '<span class="video-card">'+image+'<span class="video-facts">'+facts.map(x=>'<span>'+escapeHtml(x)+'</span>').join('')+'</span></span>'+chapterList;
+}
+function applyVideoMetadata(item,data) {
+  const video=mergeVideoMetadata(item.video,data?.video,item.url);
+  if(!video || JSON.stringify(video)===JSON.stringify(item.video||null))return false;
+  item.video=video;return true;
+}
 function itemHtml(item, q = '', idx = null) {
   const v = view(item), c = Number(item.clickCount || 0), up = urlPreview(item.url);
   return `<article class="item${idx !== null && idx === U.active ? ' is-active' : ''}" data-id="${escapeHtml(item.id)}" id="item-${escapeHtml(item.id)}">
     <a class="item-main" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
       <span class="item-meta"><span class="src">${escapeHtml(v.src)}</span><span class="mood">${dot(item.projectName)}${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}${isFavorite(item) ? '<span aria-label="お気に入り">★</span>' : ''}</span>
       <span class="item-title clamp2">${highlight(v.title, q)}</span>
+      ${videoCardHtml(item.video,item.url)}
       <span class="item-url" aria-hidden="true"><span class="item-url-host">${escapeHtml(up.host)}</span>${up.path ? `<span class="item-url-path"> › ${escapeHtml(up.path)}</span>` : ''}</span>
       ${v.desc ? `<span class="item-desc clamp3">${highlight(v.desc, q)}</span>` : ''}
     </a>
@@ -386,6 +401,15 @@ function dropIntoDrawer(btn) {
 }
 function renderLib() {
   const q = U.query.trim();
+  const shelf=$('timeShelf');
+  const videos=state.items.filter(i=>!i.archived&&youtubeVideoId(i.url));
+  shelf.hidden=U.view!=='links'||!!q||!videos.length;
+  if(!shelf.hidden){
+    const scope=videos.filter(passesUi);
+    const known=scope.filter(i=>normalizeVideo(i.video,i.url)?.durationSeconds);
+    $('timeShelfCount').textContent=known.length+' / '+scope.length+'件の再生時間を取得';
+    shelf.querySelectorAll('[data-video-minutes]').forEach(b=>{const n=Number(b.dataset.videoMinutes);b.setAttribute('aria-pressed',String(n===U.videoMinutes)); if(n)b.textContent=n+'分 ('+scope.filter(i=>videoFits(i,n)).length+')';});
+  }
   const showLib = U.view === 'links' || q;
   $('lib').hidden = !showLib;
   $('libHead').hidden = !showLib;
@@ -419,12 +443,13 @@ function renderLib() {
   $('lib').classList.remove('list1');
   sel.hidden = false;
   const name = U.drawer === 'ALL' ? 'ぜんぶ' : U.drawer === 'UNOPENED' ? 'まだ開いていない' : U.drawer === 'FAV' ? 'お気に入り' : U.drawer;
-  const list = libList();
-  $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
+  const all = libList();
+  const list = U.videoMinutes ? all.filter(item=>videoFits(item,U.videoMinutes)) : all;
+  $('libTitle').textContent = (U.videoMinutes ? `${U.videoMinutes}分以内・まだ開いていない動画` : name) + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
   $('libCount').textContent = `${list.length}件`;
   const opts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
   sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
-  if (!list.length) { $('lib').innerHTML = `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
+  if (!list.length) { $('lib').innerHTML = U.videoMinutes ? `<div class="empty"><b>時間内に開ける動画がまだありません</b>再生時間が取得済みの動画が対象です。管理からページ情報を補完できます。</div>` : `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
     const groups = new Map();
     list.forEach(l => { const d = new Date(l.addedAt), k = `${d.getFullYear()}年${d.getMonth() + 1}月`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
@@ -587,7 +612,7 @@ async function startCareRun() {
       renderCare();
       continue;
     }
-    const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt };
+    const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt, video: item.video || null };
     let changedTitle = false, changedDescription = false;
     if (looksPlaceholder(item.title, item.url) && r.data.title) { item.title = r.data.title; changedTitle = true; }
     if ((needsDescriptionRepair(item.description, item.title) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
@@ -596,13 +621,14 @@ async function startCareRun() {
       item.descriptionUpdatedAt = new Date().toISOString();
       changedDescription = true;
     }
-    if (changedTitle || changedDescription) {
+    const changedVideo=applyVideoMetadata(item,r.data);
+    if (changedTitle || changedDescription || changedVideo) {
       RF.batch.push(before);
       item.updatedAt = new Date().toISOString();
       changed = true;
       save(); // 一括処理の途中でタブが閉じても、完了分を失わない
     }
-    CARE.log.push({ ok: changedTitle || changedDescription, name: view(item).title.slice(0, 30), msg: changedTitle || changedDescription ? [changedTitle && 'タイトル', changedDescription && '説明'].filter(Boolean).join('と') + 'を入れました' : '変更なし' });
+    CARE.log.push({ ok: changedTitle || changedDescription || changedVideo, name: view(item).title.slice(0, 30), msg: changedTitle || changedDescription || changedVideo ? [changedTitle && 'タイトル', changedDescription && '説明',changedVideo&&'動画情報'].filter(Boolean).join('と') + 'を入れました' : '変更なし' });
     RF.pos += 1;
     saveRF();
     renderCare();
@@ -614,7 +640,7 @@ async function startCareRun() {
 }
 function undoCare() {
   if (!RF.batch || !RF.batch.length) return;
-  RF.batch.forEach(b => { const item = find('link', b.id); if (item) { item.title = b.title; item.description = b.description || ''; item.descriptionSource = b.descriptionSource || ''; item.descriptionUpdatedAt = b.descriptionUpdatedAt || null; item.updatedAt = new Date().toISOString(); } });
+  RF.batch.forEach(b => { const item = find('link', b.id); if (item) { item.title = b.title; item.description = b.description || ''; item.descriptionSource = b.descriptionSource || ''; item.descriptionUpdatedAt = b.descriptionUpdatedAt || null; item.video=b.video||null; item.updatedAt = new Date().toISOString(); } });
   RF.batch = [];
   saveRF();
   CARE.log = [];
@@ -736,11 +762,12 @@ function letGo(id) {
 /* ============ 詳細シート ============ */
 function currentDeckMem() { return deck(U.drawer, U.kind).mem || {}; }
 function linkDetail(item) {
-  const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0);
+  const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0), pageDesc=visiblePageDescription(item);
   return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.src)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div><h2>${escapeHtml(v.title)}</h2>${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
     <div class="d-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>開く</a><button class="btn" type="button" data-act="copyurl">URLをコピー</button><button class="btn" type="button" data-act="edit">編集</button><button class="btn" type="button" data-act="refetch">ページ情報を取り直す</button><button class="btn quiet" type="button" data-act="letgo">手放す</button></div>
     <div class="d-sec"><h3>自分メモ</h3><p class="d-note ${item.note ? '' : 'none'}">${escapeHtml(item.note || '') || 'まだありません。編集から自分用のメモを残せます。'}</p></div>
-    <div class="d-sec"><h3>ページの説明</h3><p class="d-note ${item.description ? '' : 'none'}">${escapeHtml(item.description || '') || 'まだ取得していません。「ページ情報を取り直す」で取得できます。'}</p></div>
+    ${youtubeVideoId(item.url)?`<div class="d-sec"><h3>動画カルテ</h3>${videoCardHtml(item.video,item.url,{chapters:true})}</div>`:""}
+    <div class="d-sec"><h3>${youtubeVideoId(item.url)?"投稿者の概要":"ページの説明"}</h3><p class="d-note ${pageDesc ? '' : 'none'}">${escapeHtml(pageDesc) || '有効な概要を取得できていません。「ページ情報を取り直す」で再取得できます。'}</p></div>
     <div class="d-sec"><h3>URL</h3><div class="d-url">${escapeHtml(item.url)}</div></div></div>`;
 }
 // 開くたびに中のスクロールを先頭へ戻す(前回の位置のまま開くと、開いた瞬間にずれて見える)
@@ -768,6 +795,7 @@ async function refetchQuiet(item) {
     changed = true;
   }
   if (looksPlaceholder(item.title, item.url) && r.data.title) { item.title = r.data.title; changed = true; }
+  changed=applyVideoMetadata(item,r.data)||changed;
   if (changed) { item.updatedAt = new Date().toISOString(); save(); render(); toast('ページ情報を取り直しました'); }
   else toast('新しく入れる内容はありませんでした');
 }
@@ -1051,6 +1079,8 @@ function renderSaveTargetCard() {
   $('fPageKicker').textContent = `${sourceOf(url).src}・${hostOf(url) || url}`;
   $('fPageTitle').textContent = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
   $('fPageUrl').textContent = url;
+  $('fVideo').hidden=!youtubeVideoId(url);
+  $('fVideo').innerHTML=videoCardHtml(F.video,url,{thumb:true});
 }
 function abortFetchController() { if (F.controller) { F.controller.abort(); F.controller = null; } }
 function setStatus(kind, html) {
@@ -1058,7 +1088,7 @@ function setStatus(kind, html) {
   s.hidden = false; s.className = 'status ' + kind; s.innerHTML = html; s.setAttribute('aria-busy', String(kind === 'busy'));
 }
 function setDescriptionField(value, source = '', updatedAt) {
-  const text = String(value || '');
+  const text = normalizeFetchedDescription($('fUrl').value, value);
   $('fDescription').value = text;
   $('fDescriptionField').hidden = !text;
   F.descriptionSource = text ? String(source || '') : '';
@@ -1098,6 +1128,7 @@ async function startFetch() {
   const bookmarkletDescription = F.bm && $('fDescription').value === F.bm.description;
   const filledTitle = (!$('fTitle').value || looksPlaceholder($('fTitle').value, url) || (articleSource && bookmarkletTitle)) && !!r.data.title;
   const filledDescription = (needsDescriptionRepair($('fDescription').value, $('fTitle').value) || (articleSource && bookmarkletDescription)) && !!r.data.description;
+  F.video=mergeVideoMetadata(F.video,r.data.video,url);
   if (filledTitle) $('fTitle').value = r.data.title;
   if (filledDescription) setDescriptionField(r.data.description, r.data.descriptionSource || r.data.source || r.data.provider || '');
   renderSaveTargetCard();
@@ -1124,7 +1155,7 @@ async function refetchInSheet() {
     return;
   }
   $('fStatus').hidden = true;
-  const cur = { title: $('fTitle').value, description: $('fDescription').value };
+  const cur = { title: $('fTitle').value, description: $('fDescription').value, video:F.video };
   F.got = r.data;
   showDiff({ heading: '取り直したページ情報', cur, got: r.data, titleDefault: looksPlaceholder(cur.title, url) });
 }
@@ -1136,10 +1167,12 @@ function showDiff({ heading, cur, got, titleDefault }) {
 function diffHtml(cur, got, { heading, titleDefault }) {
   const t = got.title && got.title !== cur.title;
   const d = got.description && got.description !== cur.description;
-  if (!t && !d) return `<h3>${escapeHtml(heading)}</h3><p class="diff-note">いまの内容と同じでした。</p>`;
+  const video = got.video && JSON.stringify(got.video)!==JSON.stringify(cur.video||null);
+  if (!t && !d && !video) return `<h3>${escapeHtml(heading)}</h3><p class="diff-note">いまの内容と同じでした。</p>`;
   return `<h3>${escapeHtml(heading)}</h3>` +
     (t ? `<div class="diff-item"><label><input type="checkbox" id="dTitle" ${titleDefault ? 'checked' : ''}><span><b>タイトル</b>を「${escapeHtml(got.title)}」にする</span></label><span class="was">いま：<s>${escapeHtml(cur.title || '(空)')}</s></span></div>` : '') +
     (d ? `<div class="diff-item"><label><input type="checkbox" id="dDescription" checked><span><b>ページの説明</b>を更新する</span></label><span class="was">取得：${escapeHtml(got.description)}</span>${cur.description ? `<span class="was">いま：<s>${escapeHtml(cur.description)}</s></span>` : ''}</div>` : '') +
+    (video?`<div class="diff-item"><label><input type="checkbox" id="dVideo" checked><span><b>動画情報</b>を更新する</span></label></div>`:"")+
     `<div class="m-row"><button class="btn primary" type="button" id="dApply">フォームに反映</button><span class="diff-note">自分メモは変更しません。保存するまで確定しません</span></div>`;
 }
 function applyDiff() {
@@ -1147,6 +1180,8 @@ function applyDiff() {
   if (!g) return;
   if ($('dTitle')?.checked) $('fTitle').value = g.title;
   if ($('dDescription')?.checked) setDescriptionField(g.description, g.descriptionSource || g.source || g.provider || '');
+  if ($('dVideo')?.checked) F.video=mergeVideoMetadata(F.video,g.video,$('fUrl').value);
+  renderSaveTargetCard();
   $('fDiff').hidden = true;
   toast('フォームに反映しました。自分メモはそのままです');
 }
@@ -1160,6 +1195,7 @@ function handleBookmarklet(bm) {
   }
   F.mode = 'edit'; F.id = dup.id; $('fFav').checked = isFavorite(dup); setCat(dup.projectName);
   $('fTitle').value = dup.title; $('fNote').value = dup.note;
+  F.video=normalizeVideo(dup.video,dup.url);
   setDescriptionField(dup.description, dup.descriptionSource, dup.descriptionUpdatedAt);
   setStatus('warn', `<span class="grow">保存済みのリンクです（${escapeHtml(dup.projectName || '未分類')}）。表示中のページ情報だけ更新できます。自分メモは変更しません。</span>`);
   F.got = { title: bm.title, description: normalizeFetchedDescription(bm.url, bm.description), source: 'bookmarklet' };
@@ -1169,6 +1205,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '' });
   abortFetchController();
   const it = id ? find('link', id) : null;
+  F.video=normalizeVideo(it?.video,it?.url);
   $('linkSheetTitle').textContent = mode === 'edit' ? 'リンクを編集' : bm ? 'このページを保存' : 'リンクを保存';
   $('fUrl').value = it ? it.url : (bm ? bm.url : url);
   $('fTitle').value = it ? it.title : '';
@@ -1202,7 +1239,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
 async function enrichSavedLink(id) {
   const item = find('link', id);
   if (!item || item.archived) return;
-  if (!looksPlaceholder(item.title, item.url) && !needsDescriptionRepair(item.description, item.title) && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
+  if (!needsVideoRepair(item) && !looksPlaceholder(item.title, item.url) && !needsDescriptionRepair(item.description, item.title) && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
 
   let r;
   try { r = await fetchPageMetadata(item.url); }
@@ -1223,6 +1260,7 @@ async function enrichSavedLink(id) {
     latest.descriptionUpdatedAt = new Date().toISOString();
     changed = true;
   }
+  changed=applyVideoMetadata(latest,r.data)||changed;
   if (!changed) return;
 
   latest.updatedAt = new Date().toISOString();
@@ -1251,9 +1289,9 @@ function saveLink() {
   let item;
   if (F.mode === 'edit') {
     item = find('link', F.id);
-    Object.assign(item, { url, title, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', updatedAt: new Date().toISOString() });
+    Object.assign(item, { url, title, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', updatedAt: new Date().toISOString() });
   } else {
-    item = { id: uid('link'), title, url, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', favoriteExpiry: null, addedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), lastClickedAt: null, clickCount: 0, clickHistory: [], archived: false };
+    item = { id: uid('link'), title, url, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', favoriteExpiry: null, addedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), lastClickedAt: null, clickCount: 0, clickHistory: [], archived: false };
     state.items.unshift(item);
   }
   state.projects = normalizeProjects(state.projects, state.items);
@@ -1266,7 +1304,7 @@ function saveLink() {
     if (F.mode !== 'edit') { U.drawer = 'ALL'; U.kind = 'all'; }
   }
   save(); keepPlace(render);
-  if (F.mode !== 'edit' && (looksPlaceholder(item.title, item.url) || !item.description)) {
+  if (F.mode !== 'edit' && (needsVideoRepair(item) || looksPlaceholder(item.title, item.url) || !item.description)) {
     setTimeout(() => enrichSavedLink(item.id), 0);
   }
   const el = $('item-' + item.id);
@@ -1684,6 +1722,7 @@ $('deckTrack').addEventListener('scroll', () => {
 });
 $('deckPrev').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) - 1); });
 $('deckNext').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) + 1); });
+$('timeShelf').addEventListener('click',e=>{const b=e.target.closest('[data-video-minutes]');if(!b)return;U.videoMinutes=Number(b.dataset.videoMinutes);renderLib();});
 $('sortSelect').addEventListener('change', e => { state.linkSort = e.target.value; save(); render(); });
 $('searchInput').addEventListener('input', e => {
   U.query = e.target.value;

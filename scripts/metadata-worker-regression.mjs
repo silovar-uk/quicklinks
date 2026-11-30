@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isUnsafeHostname, cleanText } from "../worker/src/metadata/security.js";
-import { youtubeVideoId } from "../worker/src/metadata/youtube.js";
+import { youtubeVideoId, resolveYoutubeMetadata, parseDurationSeconds, parseVideoChapters } from "../worker/src/metadata/youtube.js";
 import { noteArticleKey, resolveNoteMetadata } from "../worker/src/metadata/note.js";
 
 assert.equal(youtubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
@@ -22,8 +22,20 @@ assert.equal(noteArticleKey("https://note.com/norinity1103/n/n6c5e0426eb7b"), "n
 assert.equal(noteArticleKey("https://example.com/norinity1103/n/n6c5e0426eb7b"), "");
 assert.equal(noteArticleKey("https://note.com/api/v3/notes/n6c5e0426eb7b"), "");
 
+assert.equal(parseDurationSeconds("PT1H2M3S"),3723);
+assert.equal(parseDurationSeconds("PT0S"),null);
+assert.deepEqual(parseVideoChapters("0:00 Intro\n2:30 Topic\n5:00 End",300),[{seconds:0,title:"Intro"},{seconds:150,title:"Topic"}]);
 const originalFetch = globalThis.fetch;
 try {
+  globalThis.fetch = async (url) => {
+    const u=new URL(String(url));
+    assert.equal(u.searchParams.get("part"),"snippet,contentDetails");
+    return Response.json({items:[{id:"KEb1Db47DAg",snippet:{title:"Fixture video",description:"0:00 Intro\n2:30 Topic",channelTitle:"Fixture channel",thumbnails:{medium:{url:"https://i.ytimg.com/vi/KEb1Db47DAg/mqdefault.jpg"}}},contentDetails:{duration:"PT9M"}}]});
+  };
+  const video=await resolveYoutubeMetadata("https://youtu.be/KEb1Db47DAg",{YOUTUBE_API_KEY:"test"});
+  assert.equal(video.video.durationSeconds,540);
+  assert.equal(video.video.channel,"Fixture channel");
+  assert.equal(video.video.chapters.length,2);
   globalThis.fetch = async (url) => {
     assert.equal(String(url), "https://note.com/api/v3/notes/n6c5e0426eb7b");
     return Response.json({

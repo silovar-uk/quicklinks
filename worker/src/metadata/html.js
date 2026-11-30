@@ -2,7 +2,7 @@ import { cleanText, fetchSafeHtml } from "./security.js";
 
 function descriptionNoise(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
-  if (!text) return true;
+  if (!text || youtubeNoise(text)) return true;
   if (/^(?:シェア|この記事を(?:シェア|共有)|共有する|SNSで共有|関連記事|おすすめ記事|目次|パンくず|メニュー|ページトップ|ホーム(?:\s*[|｜>›»]|$)|プライバシーポリシー|クッキー設定|公開日[:：]|更新日[:：]|share(?:\s+(?:this|on|via|article|page)|\s*[:：]|$)|related articles|navigation|cookie settings|all rights reserved)/i.test(text)) return true;
   if (/^(?:\[[^\]]*\]\s*\([^)]*\)\s*|https?:\/\/\S+\s*)+$/i.test(text)) return true;
   if (/^(?:\s|[.,:：・…\-–—|｜#*()[\]<>])+$/u.test(text)) return true;
@@ -25,6 +25,11 @@ function chooseDescription(candidates, title = '') {
     if (rank > score) { best = next; score = rank; }
   }
   return best;
+}
+
+function youtubeNoise(value) {
+  const t=String(value||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
+  return /(?:videos you watch may be added to (?:the )?tv[' ]s watch history|influence tv recommendations|to avoid this, cancel and sign in to youtube|sign in to confirm (?:that )?you[' ]re not a bot|before you continue to youtube|動画の視聴履歴がテレビ|テレビの視聴履歴に追加|テレビのおすすめ動画に影響|ログインして.*ロボットではない|enjoy the videos and music you love|作成した動画を友だち、家族、世界中の人たちと共有)/i.test(t) || /^(?:sign in|log in|watch later|share|copy link|play video|ログイン|後で見る|共有|リンクをコピー|動画を再生)[.!。]?\s*$/i.test(t);
 }
 
 class MetaCollector {
@@ -130,7 +135,7 @@ function paragraphDescription(paragraphs) {
   return cleanText(out.join(" "), 460);
 }
 
-export async function extractHtmlMetadata(rawUrl) {
+export async function extractHtmlMetadata(rawUrl, { videoOnly = false } = {}) {
   const fetched = await fetchSafeHtml(rawUrl);
   // Upstream CDNs can return a branded block page instead of the real article.
   const sample = fetched.html.slice(0, 5000);
@@ -179,7 +184,8 @@ export async function extractHtmlMetadata(rawUrl) {
     ["twitter", meta.values["twitter:description"]], ["microdata", microDescription.value],
     ["json-ld", jsonDescription], ["body", bodyDescription]
   ].map(([source, value]) => [source, cleanText(value, 1000)]);
-  const description = chooseDescription(candidates.map(([, value]) => value), titleValue);
+  const eligible = videoOnly ? candidates.filter(([source]) => ["meta","og","twitter"].includes(source)) : candidates;
+  const description = chooseDescription(eligible.map(([, value]) => value), titleValue);
   const source = description ? candidates.find(([, value]) => value === description)?.[0] || "none" : "none";
 
   return {
@@ -188,6 +194,7 @@ export async function extractHtmlMetadata(rawUrl) {
     description,
     provider: "web",
     descriptionSource: source,
-    confidence: description ? (source === "body" ? "medium" : "high") : "low"
+    confidence: description ? (source === "body" ? "medium" : "high") : "low",
+    ...(videoOnly ? { video: { duration: meta.values["duration"] || "", publishedAt: meta.values["datepublished"] || meta.values["uploaddate"] || null, thumbnailUrl: meta.values["og:image"] || meta.values["thumbnailurl"] || "" } } : {})
   };
 }

@@ -101,7 +101,7 @@ function save() {
     promptPage: state.promptPage,
     linkPerPage: state.linkPerPage,
     promptPerPage: state.promptPerPage,
-    items: state.items,
+    items: state.items.map(item=>({...item,video:normalizeVideo(item.video,item.url)})),
     projects: state.projects,
     projectColors: state.projectColors,
     promptMemos: state.promptMemos,
@@ -167,8 +167,9 @@ function normalizeLinkItems(list) {
         title: String(item.title || '無題'),
         url: String(item.url || ''),
         projectName: String(item.projectName || '未分類').trim() || '未分類',
-        description: String(item.description || ''),
-        descriptionSource: String(item.descriptionSource || ''),
+        description: youtubeNoise(item.description) ? '' : String(item.description || ''),
+        descriptionSource: youtubeNoise(item.description) ? '' : String(item.descriptionSource || ''),
+        video: normalizeVideo(item.video, item.url),
         descriptionUpdatedAt: item.descriptionUpdatedAt || null,
         note: String(item.note || ''),
         addedAt: item.addedAt || now,
@@ -404,7 +405,7 @@ function sourceOf(url) {
 
 // 保存データはそのまま。表示するときだけ、Xの自動タイトルなどを整える
 function view(item) {
-  let title = String(item.title || '').trim(), by = '', desc = String(item.note || item.description || '').trim(), m;
+  let title = String(item.title || '').trim(), by = '', desc = String(item.note || visiblePageDescription(item) || '').trim(), m;
   const s = sourceOf(item.url);
   if (s.src === 'X') {
     if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) { by = m[1]; title = m[2] || ''; }
@@ -412,9 +413,10 @@ function view(item) {
     if (!title && desc) { title = desc; desc = ''; }
   } else if (s.src === '動画' || s.src === 'ショート') {
     title = title.replace(/\s*-\s*YouTube\s*$/, '');
+    by = normalizeVideo(item.video,item.url)?.channel || '';
   } else if (s.src === 'note' && (m = title.match(/^(.+)[|｜]([^|｜]+)$/))) { title = m[1]; by = m[2]; }
   else if (s.src === 'スライド') title = title.replace(/\s*-\s*Speaker Deck\s*$/, '');
-  if (GENERIC_DESC.some(re => re.test(desc))) desc = '';
+  if (!item.note && GENERIC_DESC.some(re => re.test(desc))) desc = '';
   const ft = fold(title).replace(/\s/g, ''), fd = fold(desc).replace(/\s/g, '');
   if (fd && ft && (fd === ft || fd.startsWith(ft.slice(0, 24)) || ft.startsWith(fd.slice(0, 24)))) desc = fd.length > ft.length + 12 ? desc : '';
   return { title: title || hostOf(item.url), by, desc, ...s };
@@ -640,6 +642,8 @@ function canonicalUrl(value) {
   try {
     const url = new URL(normalizeQuickUrl(value));
     // Hash-router paths identify separate pages; ordinary in-page anchors do not.
+    const videoId = youtubeVideoId(url.href);
+    if (videoId) return 'https://www.youtube.com/watch?v=' + videoId;
     const article = myEssaysArticleRoute(url.href);
     if (article) { url.pathname = '/myessays/'; url.hash = '#/essay/' + encodeURIComponent(article.id) + '?lang=' + article.lang; }
     else if (!/^#(?:!\/|\/)/.test(url.hash)) url.hash = '';
@@ -701,9 +705,64 @@ async function withTimeoutSignal(ms, signal, run) {
   }
 }
 
+function youtubeNoise(value) {
+  const t=String(value||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
+  return /(?:videos you watch may be added to (?:the )?tv[' ]s watch history|influence tv recommendations|to avoid this, cancel and sign in to youtube|sign in to confirm (?:that )?you[' ]re not a bot|before you continue to youtube|動画の視聴履歴がテレビ|テレビの視聴履歴に追加|テレビのおすすめ動画に影響|ログインして.*ロボットではない|enjoy the videos and music you love|作成した動画を友だち、家族、世界中の人たちと共有)/i.test(t) || /^(?:sign in|log in|watch later|share|copy link|play video|ログイン|後で見る|共有|リンクをコピー|動画を再生)[.!。]?\s*$/i.test(t);
+}
+
+function parseDurationSeconds(value) {
+  if (typeof value==='number') return Number.isFinite(value)&&value>0&&value<=604800?Math.floor(value):null;
+  const m=String(value||'').match(/^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if(!m)return null;
+  const n=Number(m[1]||0)*86400+Number(m[2]||0)*3600+Number(m[3]||0)*60+Number(m[4]||0);
+  return n>0&&n<=604800?n:null;
+}
+
+function normalizeVideo(value, url) {
+  const id = youtubeVideoId(url);
+  if (!id || !value || value.id !== id) return null;
+  const stamp = Date.parse(value.fetchedAt || '');
+  if (!Number.isFinite(stamp) || stamp + 30*86400000 <= Date.now()) return null;
+  let thumbnailUrl = '';
+  try { const u=new URL(value.thumbnailUrl); if(u.protocol==='https:' && /(?:^|\.)(?:ytimg\.com|youtube\.com)$/.test(u.hostname)) thumbnailUrl=u.href; } catch {}
+  const durationSeconds = parseDurationSeconds(value.durationSeconds);
+  const channel = cleanText(value.channel,160);
+  const publishedAt = Number.isFinite(Date.parse(value.publishedAt||'')) ? String(value.publishedAt).slice(0,32) : null;
+  const chapters=(Array.isArray(value.chapters)?value.chapters:[]).filter(c=>Number.isInteger(c?.seconds)&&c.seconds>=0&&(!durationSeconds||c.seconds<durationSeconds)&&typeof c.title==='string'&&c.title.trim()).slice(0,40).map(c=>({seconds:c.seconds,title:cleanText(c.title,160)}));
+  return {id,channel,thumbnailUrl,durationSeconds,publishedAt,chapters,source:cleanText(value.source,60),fetchedAt:new Date(stamp).toISOString()};
+}
+function mergeVideoMetadata(previous,incoming,url) {
+  const a=normalizeVideo(previous,url), b=normalizeVideo(incoming,url);
+  if(!b)return a;
+  if(!a)return b;
+  // Do not extend the freshness of older fields using a partial fetch.
+  if(a.source==='youtube-api' && b.source!=='youtube-api')return a;
+  return b.durationSeconds || !a.durationSeconds ? b : a;
+}
+function hasVideoDetails(value,url) {
+  const v=normalizeVideo(value,url);
+  return !!(v && (v.channel || v.durationSeconds || v.thumbnailUrl));
+}
+function needsVideoRepair(item) {
+  return !!youtubeVideoId(item.url) && !normalizeVideo(item.video,item.url);
+}
+function formatVideoDuration(value) {
+  const seconds=parseDurationSeconds(value);
+  if(!seconds)return '';
+  const h=Math.floor(seconds/3600), m=Math.floor(seconds%3600/60), s=seconds%60;
+  return h ? h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0') : m+':'+String(s).padStart(2,'0');
+}
+function videoFits(item,minutes) {
+  const v=normalizeVideo(item.video,item.url);
+  return !!(v?.durationSeconds && v.durationSeconds<=minutes*60 && !Number(item.clickCount||0));
+}
+function visiblePageDescription(item) {
+  const desc=normalizeFetchedDescription(item.url,item.description);
+  return desc && !needsDescriptionRepair(desc,item.title) ? desc : '';
+}
 function descriptionNoise(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
-  if (!text) return true;
+  if (!text || youtubeNoise(text)) return true;
   if (/^(?:シェア|この記事を(?:シェア|共有)|共有する|SNSで共有|関連記事|おすすめ記事|目次|パンくず|メニュー|ページトップ|ホーム(?:\s*[|｜>›»]|$)|プライバシーポリシー|クッキー設定|公開日[:：]|更新日[:：]|share(?:\s+(?:this|on|via|article|page)|\s*[:：]|$)|related articles|navigation|cookie settings|all rights reserved)/i.test(text)) return true;
   if (/^(?:\[[^\]]*\]\s*\([^)]*\)\s*|https?:\/\/\S+\s*)+$/i.test(text)) return true;
   if (/^(?:\s|[.,:：・…\-–—|｜#*()[\]<>])+$/u.test(text)) return true;
@@ -755,7 +814,8 @@ function mergeFetchedMetadata(base, incoming, fallbackUrl) {
     source: [base?.source, incoming?.source].filter(Boolean).join('+') || 'unknown',
     provider: incoming?.provider || base?.provider || '',
     descriptionSource: useIncoming ? (incoming?.descriptionSource || incoming?.source || '') : (base?.descriptionSource || ''),
-    confidence: useIncoming ? (incoming?.confidence || '') : (base?.confidence || '')
+    confidence: useIncoming ? (incoming?.confidence || '') : (base?.confidence || ''),
+    video: mergeVideoMetadata(base?.video,incoming?.video,fallbackUrl || nextUrl)
   };
 }
 
@@ -768,7 +828,7 @@ function hasCompleteMetadata(data) {
 }
 
 // 完全取得したページだけを7日間再利用。キャッシュはこの端末だけに保存し、同期対象にはしない。
-const METADATA_CACHE_KEY = 'quick-links-metadata-cache-v3';
+const METADATA_CACHE_KEY = 'quick-links-metadata-cache-v4';
 const METADATA_CACHE_TTL = 7 * DAY;
 let pageMetadataCache = {};
 try {
@@ -852,7 +912,8 @@ async function fetchYouTubeOEmbedMetadata(url, { signal } = {}) {
       description: '',
       source: 'youtube-oembed',
       provider: 'YouTube',
-      author: cleanText(payload?.author_name, 160)
+      author: cleanText(payload?.author_name, 160),
+      video: { id:videoId, channel:cleanText(payload?.author_name,160), thumbnailUrl:payload?.thumbnail_url || '', source:'youtube-oembed', fetchedAt:new Date().toISOString() }
     };
   });
 }
@@ -881,7 +942,8 @@ async function fetchNoembedMetadata(url, { signal } = {}) {
       description: '',
       source: 'noembed',
       provider: String(payload?.provider_name || 'YouTube'),
-      author: cleanText(payload?.author_name, 160)
+      author: cleanText(payload?.author_name, 160),
+      video: {id:youtubeVideoId(canonical),channel:cleanText(payload?.author_name,160),thumbnailUrl:payload?.thumbnail_url || '',source:'noembed',fetchedAt:new Date().toISOString()}
     };
   });
 }
@@ -1031,7 +1093,8 @@ async function fetchResolverMetadata(url, { signal } = {}) {
       source: 'resolver',
       provider: String(data.provider || ''),
       descriptionSource: String(data.descriptionSource || ''),
-      confidence: String(data.confidence || '')
+      confidence: String(data.confidence || ''),
+      video: normalizeVideo(data.video,url)
     };
   });
 }
@@ -1320,6 +1383,9 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
     lastReason = error?.code === 'timeout' ? 'timeout' : 'network';
   }
 
+  // A video must never use whole-page Reader paragraphs or generic Microlink text.
+  if (youtubeId) return conclude(lastReason);
+
   // YouTube本体はブラウザからのHTML取得がCORS等で失敗しやすい。
   // oEmbedでタイトルを先に確保したYouTubeだけは、無駄な直fetchを飛ばしてresolver/Microlinkへ任せる。
   if (!youtubeId) {
@@ -1373,11 +1439,11 @@ function careCandidates() {
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   const excluded = new Set(Object.keys(RF.failed || {}).filter(id => timeValue(RF.failed[id]) >= cutoff));
   const active = state.items.filter(item => !item.archived);
-  const need = active.filter(item => (needsDescriptionRepair(item.description, item.title) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
+  const need = active.filter(item => (needsVideoRepair(item) || needsDescriptionRepair(item.description, item.title) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
   return {
     fetchable: need.filter(item => !isLoginHost(item.url)),
     login: need.filter(item => isLoginHost(item.url)),
-    noDescription: active.filter(item => needsDescriptionRepair(item.description, item.title)).length,
+    noDescription: active.filter(item => needsDescriptionRepair(item.description, item.title) || needsVideoRepair(item)).length,
     placeholder: active.filter(item => looksPlaceholder(item.title, item.url)).length
   };
 }

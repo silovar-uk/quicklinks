@@ -110,6 +110,7 @@
       description: String(x.description || ''),
       descriptionSource: String(x.descriptionSource || ''),
       descriptionUpdatedAt: x.descriptionUpdatedAt || null,
+      video: typeof normalizeVideo === 'function' ? normalizeVideo(x.video,x.url) : (x.video || null),
       note: String(x.note || ''),
       addedAt: x.addedAt || null,
       updatedAt: x.updatedAt || x.addedAt || null,
@@ -281,6 +282,8 @@
       out.description = String(desc.description || '');
       out.descriptionSource = String(desc.descriptionSource || '');
       out.descriptionUpdatedAt = desc.descriptionUpdatedAt || null;
+      const vids=[local,remote,base].map(x=>x?.video).filter(Boolean).sort((a,b)=>Date.parse(b.fetchedAt||0)-Date.parse(a.fetchedAt||0));
+      out.video=typeof normalizeVideo==='function' ? vids.map(v=>normalizeVideo(v,out.url)).find(Boolean)||null : vids[0]||null;
       out.addedAt = earlier(local?.addedAt, remote?.addedAt) || base?.addedAt || null;
       out.updatedAt = later(local?.updatedAt, remote?.updatedAt) || base?.updatedAt || null;
       out.lastClickedAt = later(local?.lastClickedAt, remote?.lastClickedAt) || base?.lastClickedAt || null;

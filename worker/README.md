@@ -21,7 +21,7 @@ npx wrangler deploy
 - `GET /v1/vault/:vaultId`
 - `PUT /v1/vault/:vaultId`
 
-`/v1/metadata` は URL 種別を判定してページ情報を返します。一般ページは meta / JSON-LD / 本文冒頭までフォールバックします。YouTube は `YOUTUBE_API_KEY` が設定されていれば YouTube Data API v3 の `snippet` を優先し、未設定時は oEmbed と公開 HTML を使います。
+`/v1/metadata` は URL 種別を判定してページ情報を返します。一般ページは meta / JSON-LD / 本文冒頭までフォールバックします。YouTube は `YOUTUBE_API_KEY` が設定されていれば YouTube Data API v3 の `snippet,contentDetails` を優先し、未設定時は oEmbed と動画固有の公開メタデータのみを使います。再生時間・公開日・チャプターは取得できた場合のみ返します。
 
 YouTube の説明文を安定して取得するには Worker secret `YOUTUBE_API_KEY` を設定してください。
 

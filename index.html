@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261012-shimau-p4">
+<link rel="stylesheet" href="./app.css?v=20261130-video-card-1">
 <link rel="stylesheet" href="./thoughts.css?v=20261117-tags-ux2">
 </head>
 <body>
@@ -52,6 +52,7 @@
         </div>
         <div class="track" id="deckTrack" tabindex="-1" aria-label="めくる束"></div>
       </section>
+      <section id="timeShelf" class="time-shelf" hidden aria-label="時間の本棚"><div class="time-shelf-head"><strong>時間の本棚</strong><span id="timeShelfCount"></span></div><div class="time-shelf-buttons" role="group" aria-label="今、何分ある？"><button type="button" data-video-minutes="0" aria-pressed="true">すべて</button><button type="button" data-video-minutes="5">5分</button><button type="button" data-video-minutes="15">15分</button><button type="button" data-video-minutes="30">30分</button><button type="button" data-video-minutes="60">60分</button></div><small>まだ開いていない動画を、使える時間から探す</small></section>
       <div class="lib-head" id="libHead">
         <h2 id="libTitle">ぜんぶ</h2><span class="n" id="libCount"></span>
         <select id="sortSelect" aria-label="並び順"></select>
@@ -89,6 +90,7 @@
       <span class="page-kicker" id="fPageKicker"></span>
       <b class="page-title" id="fPageTitle"></b>
       <span class="page-url" id="fPageUrl"></span>
+      <div id="fVideo" hidden></div>
       <div class="page-foot">
         <div id="fStatus" class="status" role="status" aria-live="polite" aria-busy="false" hidden></div>
         <button class="btn quiet page-fix" type="button" id="fUrlEdit">URLを直す</button>
@@ -183,9 +185,9 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./core.js?v=20261130-classify-first-1"></script>
-<script src="./ui.js?v=20261130-classify-first-1"></script>
-<script src="./sync.js?v=20261117-thought-tags-safe2"></script>
+<script src="./core.js?v=20261130-video-card-1"></script>
+<script src="./ui.js?v=20261130-video-card-1"></script>
+<script src="./sync.js?v=20261130-video-card-1"></script>
 <script src="./thoughts.js?v=20261117-tags-ux2"></script>
 </body>
 </html>
