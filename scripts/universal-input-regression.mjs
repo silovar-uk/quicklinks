@@ -49,7 +49,7 @@ async function paste(page, selector, value) {
 }
 async function waitSheet(page) { await page.locator('#linkSheet[open]').waitFor(); }
 async function closeLink(page) {
-  await page.locator('#linkSheet [data-close]').click();
+  await page.locator('#linkSheet .sheet-head [data-close]').click();
   await page.locator('#linkSheet').waitFor({ state: 'hidden' });
 }
 async function desktop(browser) {
