@@ -1,5 +1,32 @@
 import { cleanText, fetchSafeHtml } from "./security.js";
 
+function descriptionNoise(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return true;
+  if (/^(?:シェア|この記事を(?:シェア|共有)|共有する|SNSで共有|関連記事|おすすめ記事|目次|パンくず|メニュー|ページトップ|ホーム(?:\s*[|｜>›»]|$)|プライバシーポリシー|クッキー設定|公開日[:：]|更新日[:：]|share(?:\s+(?:this|on|via|article|page)|\s*[:：]|$)|related articles|navigation|cookie settings|all rights reserved)/i.test(text)) return true;
+  if (/^(?:\[[^\]]*\]\s*\([^)]*\)\s*|https?:\/\/\S+\s*)+$/i.test(text)) return true;
+  if (/^(?:\s|[.,:：・…\-–—|｜#*()[\]<>])+$/u.test(text)) return true;
+  return /(?:https?:\/\/\S+\s*){3,}/i.test(text) && text.replace(/https?:\/\/\S+/gi,'').trim().length < 45;
+}
+
+function descriptionScore(value, title = '') {
+  if (descriptionNoise(value)) return 0;
+  const text = String(value).trim();
+  if (title && text.replace(/\s/g,'') === String(title).replace(/\s/g,'')) return 1;
+  if (/^(?:公式サイト(?:です)?[。.]?|公式ホームページ(?:です)?[。.]?|official (?:website|site)[.]?)$/i.test(text)) return 1;
+  return 20 + Math.min(40, Math.floor(text.length / 4)) + (/[。！？.!?]/.test(text) ? 8 : 0) + (/\d/.test(text) ? 4 : 0) - (/\]\s*\(https?:\/\//i.test(text) ? 15 : 0);
+}
+
+function chooseDescription(candidates, title = '') {
+  let best = '', score = 0;
+  for (const candidate of candidates) {
+    const next = String(candidate || '').trim();
+    const rank = descriptionScore(next,title);
+    if (rank > score) { best = next; score = rank; }
+  }
+  return best;
+}
+
 class MetaCollector {
   constructor() { this.values = {}; }
   element(el) {
@@ -32,7 +59,7 @@ class ParagraphCollector {
       const text = cleanText(this.current, 600);
       this.current = null;
       if (text.length < 40) return;
-      if (/^(share|共有|シェア|関連記事|おすすめ|目次|menu|home|トップ|公開日|更新日)\b/i.test(text)) return;
+      if (descriptionNoise(text) || /^(?:おすすめ|トップ|公開日|更新日|menu\b|home\b)/i.test(text)) return;
       this.paragraphs.push(text);
       this.total += text.length;
     });
@@ -94,7 +121,7 @@ function paragraphDescription(paragraphs) {
   let total = 0;
   for (const paragraph of paragraphs || []) {
     const text = cleanText(paragraph, 500);
-    if (text.length < 40 || out.includes(text)) continue;
+    if (text.length < 40 || descriptionNoise(text) || out.includes(text)) continue;
     if (total && total + text.length + 1 > 460) break;
     out.push(text);
     total += text.length + 1;
@@ -147,23 +174,13 @@ export async function extractHtmlMetadata(rawUrl) {
     meta.values["og:title"] || meta.values["twitter:title"] || articleH1.value || mainH1.value || anyH1.value || title.value || host,
     240
   );
-  const description = cleanText(
-    meta.values["description"] ||
-    meta.values["og:description"] ||
-    meta.values["twitter:description"] ||
-    cleanText(microDescription.value, 1000) ||
-    jsonDescription ||
-    bodyDescription,
-    1000
-  );
-
-  let source = "none";
-  if (meta.values["description"]) source = "meta";
-  else if (meta.values["og:description"]) source = "og";
-  else if (meta.values["twitter:description"]) source = "twitter";
-  else if (cleanText(microDescription.value)) source = "microdata";
-  else if (jsonDescription) source = "json-ld";
-  else if (bodyDescription) source = "body";
+  const candidates = [
+    ["meta", meta.values["description"]], ["og", meta.values["og:description"]],
+    ["twitter", meta.values["twitter:description"]], ["microdata", microDescription.value],
+    ["json-ld", jsonDescription], ["body", bodyDescription]
+  ].map(([source, value]) => [source, cleanText(value, 1000)]);
+  const description = chooseDescription(candidates.map(([, value]) => value), titleValue);
+  const source = description ? candidates.find(([, value]) => value === description)?.[0] || "none" : "none";
 
   return {
     url: fetched.url,

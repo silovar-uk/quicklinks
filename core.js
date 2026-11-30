@@ -701,28 +701,61 @@ async function withTimeoutSignal(ms, signal, run) {
   }
 }
 
+function descriptionNoise(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return true;
+  if (/^(?:シェア|この記事を(?:シェア|共有)|共有する|SNSで共有|関連記事|おすすめ記事|目次|パンくず|メニュー|ページトップ|ホーム(?:\s*[|｜>›»]|$)|プライバシーポリシー|クッキー設定|公開日[:：]|更新日[:：]|share(?:\s+(?:this|on|via|article|page)|\s*[:：]|$)|related articles|navigation|cookie settings|all rights reserved)/i.test(text)) return true;
+  if (/^(?:\[[^\]]*\]\s*\([^)]*\)\s*|https?:\/\/\S+\s*)+$/i.test(text)) return true;
+  if (/^(?:\s|[.,:：・…\-–—|｜#*()[\]<>])+$/u.test(text)) return true;
+  return /(?:https?:\/\/\S+\s*){3,}/i.test(text) && text.replace(/https?:\/\/\S+/gi,'').trim().length < 45;
+}
+
+function descriptionScore(value, title = '') {
+  if (descriptionNoise(value)) return 0;
+  const text = String(value).trim();
+  if (title && text.replace(/\s/g,'') === String(title).replace(/\s/g,'')) return 1;
+  if (/^(?:公式サイト(?:です)?[。.]?|公式ホームページ(?:です)?[。.]?|official (?:website|site)[.]?)$/i.test(text)) return 1;
+  return 20 + Math.min(40, Math.floor(text.length / 4)) + (/[。！？.!?]/.test(text) ? 8 : 0) + (/\d/.test(text) ? 4 : 0) - (/\]\s*\(https?:\/\//i.test(text) ? 15 : 0);
+}
+
+function chooseDescription(candidates, title = '') {
+  let best = '', score = 0;
+  for (const candidate of candidates) {
+    const next = String(candidate || '').trim();
+    const rank = descriptionScore(next,title);
+    if (rank > score) { best = next; score = rank; }
+  }
+  return best;
+}
+
+function needsDescriptionRepair(value, title = '') {
+  return descriptionScore(value,title) < 10 || looksBlockedDescription(value);
+}
+
 function normalizeFetchedDescription(url, value) {
   const description = cleanText(value, 1000);
   const source = sourceOf(url);
   if ((source.src === '動画' || source.src === 'ショート') && GENERIC_DESC.some(re => re.test(description))) return '';
-  return description;
+  return descriptionNoise(description) ? '' : description;
 }
 
 function mergeFetchedMetadata(base, incoming, fallbackUrl) {
   const nextUrl = safeHttpUrl(incoming?.url) || base?.url || fallbackUrl;
   const title = cleanText(incoming?.title, 240);
   const description = normalizeFetchedDescription(nextUrl, incoming?.description);
+  const previousDescription = normalizeFetchedDescription(nextUrl, base?.description);
+  const useIncoming = descriptionScore(description, title || base?.title) > descriptionScore(previousDescription, base?.title || title);
   let domain = incoming?.domain || '';
   try { if (!domain) domain = new URL(nextUrl).hostname.replace(/^www\./i, ''); } catch { domain = ''; }
   return {
     url: nextUrl,
     title: base?.title || title,
     domain: base?.domain || domain,
-    description: base?.description || description,
+    description: useIncoming ? description : previousDescription,
     source: [base?.source, incoming?.source].filter(Boolean).join('+') || 'unknown',
     provider: incoming?.provider || base?.provider || '',
-    descriptionSource: incoming?.descriptionSource || base?.descriptionSource || '',
-    confidence: incoming?.confidence || base?.confidence || ''
+    descriptionSource: useIncoming ? (incoming?.descriptionSource || incoming?.source || '') : (base?.descriptionSource || ''),
+    confidence: useIncoming ? (incoming?.confidence || '') : (base?.confidence || '')
   };
 }
 
@@ -731,11 +764,11 @@ function hasMetadata(data) {
 }
 
 function hasCompleteMetadata(data) {
-  return !!(String(data?.title || '').trim() && String(data?.description || '').trim());
+  return !!(String(data?.title || '').trim() && !needsDescriptionRepair(data?.description, data?.title));
 }
 
 // 完全取得したページだけを7日間再利用。キャッシュはこの端末だけに保存し、同期対象にはしない。
-const METADATA_CACHE_KEY = 'quick-links-metadata-cache-v2';
+const METADATA_CACHE_KEY = 'quick-links-metadata-cache-v3';
 const METADATA_CACHE_TTL = 7 * DAY;
 let pageMetadataCache = {};
 try {
@@ -889,19 +922,21 @@ function parseReaderMetadata(text, fallbackUrl) {
     ? cleanText(body.match(/^#\s+.+?\s+on X:\s*["“](.+)["”]\s*$/mi)?.[1] || '', 550)
     : '';
   const paragraphs = body.split(/\n\s*\n+/).map(block => {
-    const links = (block.match(/\[[^\]]+\]\([^)]+\)/g) || []).length;
+    const links = (block.match(/\[[^\]]*\]\([^)]+\)/g) || []).length;
+    if (/^\s*#{1,6}\s+[^\n]+\s*$/.test(block)) return { plain: '', links };
     const plain = cleanText(block
       .replace(/^#{1,6}\s+/gm, '')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\[([^\]]*)\]\([^)]+\)/g, '$1')
       .replace(/<[^>]+>/g, '')
       .replace(/^[>*\-•]+\s*/gm, ''), 900);
     return { plain, links };
   }).filter(({ plain, links }) => plain.length >= 45
     && links <= 2
+    && !descriptionNoise(plain)
     && !/^(?:navigation|目次|menu|cookie|privacy policy|sign in|log in|sign up|login|関連記事|おすすめ記事|著作権|ホーム|all rights reserved)/i.test(plain)
     && !/^(?:https?:\/\/|\|)/.test(plain));
-  const description = cleanText(xPost || paragraphs[0]?.plain || '', 550);
+  const description = cleanText(xPost || chooseDescription(paragraphs.slice(0, 4).map(p => p.plain), title), 550);
   if ((!title && !description) || looksSuspicious({ title, description })) return null;
   return {
     url: fallbackUrl, title, description, domain: hostOf(fallbackUrl),
@@ -1015,7 +1050,10 @@ async function fetchDirectMetadata(url, { signal } = {}) {
       url: finalUrl,
       title: cleanText(meta(doc, ['meta[property="og:title"]', 'meta[name="twitter:title"]', 'title']), 240) || domain,
       domain,
-      description: normalizeFetchedDescription(finalUrl, meta(doc, ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]'])),
+      description: chooseDescription([
+        ...['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]', 'meta[itemprop="description"]'].map(selector => normalizeFetchedDescription(finalUrl, meta(doc, [selector]))),
+        ...Array.from(doc.querySelectorAll('article p, main p')).filter(el => !el.closest('nav, header, footer, aside, [role="navigation"]')).slice(0, 15).map(el => normalizeFetchedDescription(finalUrl, el.textContent)).filter(text => text.length >= 45).slice(0, 4)
+      ], meta(doc, ['meta[property="og:title"]', 'title'])),
       source: 'direct'
     };
   });
@@ -1062,8 +1100,8 @@ async function fetchMicrolinkMetadata(url, { signal } = {}) {
       url: finalUrl,
       title: cleanText(data.title, 240) || domain,
       domain,
-      description: normalizedDescription || extractedDescription,
-      source: extractedDescription && !normalizedDescription ? 'microlink-extract' : 'microlink'
+      description: chooseDescription([normalizedDescription, extractedDescription], data.title),
+      source: extractedDescription && descriptionScore(extractedDescription, data.title) > descriptionScore(normalizedDescription, data.title) ? 'microlink-extract' : 'microlink'
     };
   });
 }
@@ -1335,11 +1373,11 @@ function careCandidates() {
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   const excluded = new Set(Object.keys(RF.failed || {}).filter(id => timeValue(RF.failed[id]) >= cutoff));
   const active = state.items.filter(item => !item.archived);
-  const need = active.filter(item => (!item.description || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
+  const need = active.filter(item => (needsDescriptionRepair(item.description, item.title) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
   return {
     fetchable: need.filter(item => !isLoginHost(item.url)),
     login: need.filter(item => isLoginHost(item.url)),
-    noDescription: active.filter(item => !item.description).length,
+    noDescription: active.filter(item => needsDescriptionRepair(item.description, item.title)).length,
     placeholder: active.filter(item => looksPlaceholder(item.title, item.url)).length
   };
 }

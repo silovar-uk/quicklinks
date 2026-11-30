@@ -572,7 +572,7 @@ async function startCareRun() {
     const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt };
     let changedTitle = false, changedDescription = false;
     if (looksPlaceholder(item.title, item.url) && r.data.title) { item.title = r.data.title; changedTitle = true; }
-    if ((!item.description || looksBlockedDescription(item.description) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
+    if ((needsDescriptionRepair(item.description, item.title) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
       item.description = r.data.description;
       item.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
       item.descriptionUpdatedAt = new Date().toISOString();
@@ -743,7 +743,7 @@ async function refetchQuiet(item) {
   catch { toast('取り直せませんでした'); return; }
   if (!r.ok) { if (r.reason !== 'login') markFetchFailed(item.id); toast(fetchFailureText(r.reason)); return; }
   let changed = false;
-  if ((!item.description || looksBlockedDescription(item.description) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
+  if ((needsDescriptionRepair(item.description, item.title) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
     item.description = r.data.description;
     item.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
     item.descriptionUpdatedAt = new Date().toISOString();
@@ -1079,7 +1079,7 @@ async function startFetch() {
   const bookmarkletTitle = F.bm && $('fTitle').value === F.bm.title;
   const bookmarkletDescription = F.bm && $('fDescription').value === F.bm.description;
   const filledTitle = (!$('fTitle').value || looksPlaceholder($('fTitle').value, url) || (articleSource && bookmarkletTitle)) && !!r.data.title;
-  const filledDescription = (!$('fDescription').value || (articleSource && bookmarkletDescription)) && !!r.data.description;
+  const filledDescription = (needsDescriptionRepair($('fDescription').value, $('fTitle').value) || (articleSource && bookmarkletDescription)) && !!r.data.description;
   if (filledTitle) $('fTitle').value = r.data.title;
   if (filledDescription) setDescriptionField(r.data.description, r.data.descriptionSource || r.data.source || r.data.provider || '');
   renderSaveTargetCard();
@@ -1136,7 +1136,7 @@ function handleBookmarklet(bm) {
   const dup = state.items.find(i => canonicalUrl(i.url) === canonicalUrl(bm.url));
   if (!dup) {
     $('fTitle').value = bm.title;
-    setDescriptionField(bm.description, 'bookmarklet');
+    setDescriptionField(normalizeFetchedDescription(bm.url, bm.description), 'bookmarklet');
     setStatus('ok', '<span class="grow">表示中のページからタイトルと説明を受け取りました。自分メモは別に残せます。</span>');
     return;
   }
@@ -1144,7 +1144,7 @@ function handleBookmarklet(bm) {
   $('fTitle').value = dup.title; $('fNote').value = dup.note;
   setDescriptionField(dup.description, dup.descriptionSource, dup.descriptionUpdatedAt);
   setStatus('warn', `<span class="grow">保存済みのリンクです（${escapeHtml(dup.projectName || '未分類')}）。表示中のページ情報だけ更新できます。自分メモは変更しません。</span>`);
-  F.got = { title: bm.title, description: bm.description, source: 'bookmarklet' };
+  F.got = { title: bm.title, description: normalizeFetchedDescription(bm.url, bm.description), source: 'bookmarklet' };
   showDiff({ heading: 'このページの内容で更新', cur: { title: dup.title, description: dup.description || '' }, got: F.got, titleDefault: looksPlaceholder(dup.title, dup.url) });
 }
 function openLinkSheet({ mode = 'add', id = null, url = '', bm = null } = {}) {
@@ -1172,7 +1172,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null } = {}) {
   if (bm) {
     handleBookmarklet(bm);
     // Older shortcuts may send generic site metadata. Resolve known articles by ID.
-    if (myEssaysArticleRoute(bm.url)) {
+    if (myEssaysArticleRoute(bm.url) || needsDescriptionRepair(bm.description, bm.title)) {
       if (F.mode === 'edit') refetchInSheet();
       else startFetch();
     }
@@ -1184,7 +1184,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null } = {}) {
 async function enrichSavedLink(id) {
   const item = find('link', id);
   if (!item || item.archived) return;
-  if (!looksPlaceholder(item.title, item.url) && item.description && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
+  if (!looksPlaceholder(item.title, item.url) && !needsDescriptionRepair(item.description, item.title) && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
 
   let r;
   try { r = await fetchPageMetadata(item.url); }
@@ -1199,7 +1199,7 @@ async function enrichSavedLink(id) {
     latest.title = r.data.title;
     changed = true;
   }
-  if ((!latest.description || looksBlockedDescription(latest.description) || (r.data.source === 'article-catalog' && latest.descriptionSource !== 'article-catalog')) && r.data.description) {
+  if ((needsDescriptionRepair(latest.description, latest.title) || (r.data.source === 'article-catalog' && latest.descriptionSource !== 'article-catalog')) && r.data.description) {
     latest.description = r.data.description;
     latest.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
     latest.descriptionUpdatedAt = new Date().toISOString();

@@ -110,6 +110,17 @@ const tweet = readerParse(
 );
 assert.equal(tweet.description, '"go touch grass" ok but have you ever touched a crunchy fall leaf');
 assert.equal(tweet.descriptionSource, 'reader-post', 'X login prompts are not used as the description');
+const rakutenUrl = 'https://corp.rakuten.co.jp/news/press/2026/0326_01.html';
+const shareNoise = 'シェア: [](https://corp.rakuten.co.jp/news/press/2026/0326_01.html#)';
+const articleText = '楽天GORAは、ゴルフの練習に関するアンケート調査を実施しました。練習方法や課題について、回答者の実態を分析しています。';
+const rakutenReader = readerParse('Title: ゴルフ練習の調査結果\n\nMarkdown Content:\n' + shareNoise + '\n\n' + articleText, rakutenUrl);
+assert.equal(rakutenReader.description, articleText, 'Japanese share controls are not article descriptions');
+assert.equal(api('descriptionNoise') (shareNoise), true);
+assert.equal(api('normalizeFetchedDescription')(rakutenUrl, shareNoise), '');
+assert.equal(api('hasCompleteMetadata')({title:'調査結果',description:shareNoise}), false);
+assert.equal(api('mergeFetchedMetadata')({title:'調査結果', description:shareNoise}, {title:'調査結果',description:articleText,descriptionSource:'reader-body'},rakutenUrl).description,articleText);
+assert.equal(api('needsDescriptionRepair')(shareNoise, '調査結果'), true);
+assert.equal(api('needsDescriptionRepair')(articleText, '調査結果'), false);
 const blockedPage = 'Title: Request blocked.\n\nMarkdown Content:\nRequest blocked. We cannot connect to the server for this app or website at this time. There might be too much traffic or a configuration error. CloudFront documentation.';
 assert.equal(readerParse(blockedPage, 'https://note.com/abc/n/n6c5e0426eb7b'), null, 'CloudFront errors must not turn into article metadata');
 assert.equal(api("looksSuspicious({title: 'ERROR: The request could not be satisfied', description: ''})"), true, 'CDN error titles are rejected');
