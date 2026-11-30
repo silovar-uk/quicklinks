@@ -752,10 +752,6 @@ function formatVideoDuration(value) {
   const h=Math.floor(seconds/3600), m=Math.floor(seconds%3600/60), s=seconds%60;
   return h ? h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0') : m+':'+String(s).padStart(2,'0');
 }
-function videoFits(item,minutes) {
-  const v=normalizeVideo(item.video,item.url);
-  return !!(v?.durationSeconds && v.durationSeconds<=minutes*60 && !Number(item.clickCount||0));
-}
 function visiblePageDescription(item) {
   const desc=normalizeFetchedDescription(item.url,item.description);
   return desc && !needsDescriptionRepair(desc,item.title) ? desc : '';

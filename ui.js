@@ -17,7 +17,7 @@ const ICON = {
 };
 
 // 画面だけのはたらき(検索欄の値・引き出し・見る長さ・選択中など)。保存データには入れない
-const U = { videoMinutes: 0, view: 'links', drawer: 'ALL', kind: 'all', query: '', active: -1, sel: null, organize: false, scroll: {} };
+const U = { view: 'links', drawer: 'ALL', kind: 'all', query: '', active: -1, sel: null, organize: false, scroll: {} };
 const mqHand = matchMedia('(max-width: 899px)');
 const hand = () => mqHand.matches;
 const find = (kind, id) => (kind === 'link' ? state.items : state.promptMemos).find(x => x.id === id);
@@ -401,15 +401,6 @@ function dropIntoDrawer(btn) {
 }
 function renderLib() {
   const q = U.query.trim();
-  const shelf=$('timeShelf');
-  const videos=state.items.filter(i=>!i.archived&&youtubeVideoId(i.url));
-  shelf.hidden=U.view!=='links'||!!q||!videos.length;
-  if(!shelf.hidden){
-    const scope=videos.filter(passesUi);
-    const known=scope.filter(i=>normalizeVideo(i.video,i.url)?.durationSeconds);
-    $('timeShelfCount').textContent=known.length+' / '+scope.length+'件の再生時間を取得';
-    shelf.querySelectorAll('[data-video-minutes]').forEach(b=>{const n=Number(b.dataset.videoMinutes);b.setAttribute('aria-pressed',String(n===U.videoMinutes)); if(n)b.textContent=n+'分 ('+scope.filter(i=>videoFits(i,n)).length+')';});
-  }
   const showLib = U.view === 'links' || q;
   $('lib').hidden = !showLib;
   $('libHead').hidden = !showLib;
@@ -443,13 +434,12 @@ function renderLib() {
   $('lib').classList.remove('list1');
   sel.hidden = false;
   const name = U.drawer === 'ALL' ? 'ぜんぶ' : U.drawer === 'UNOPENED' ? 'まだ開いていない' : U.drawer === 'FAV' ? 'お気に入り' : U.drawer;
-  const all = libList();
-  const list = U.videoMinutes ? all.filter(item=>videoFits(item,U.videoMinutes)) : all;
-  $('libTitle').textContent = (U.videoMinutes ? `${U.videoMinutes}分以内・まだ開いていない動画` : name) + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
+  const list = libList();
+  $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
   $('libCount').textContent = `${list.length}件`;
   const opts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
   sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
-  if (!list.length) { $('lib').innerHTML = U.videoMinutes ? `<div class="empty"><b>時間内に開ける動画がまだありません</b>再生時間が取得済みの動画が対象です。管理からページ情報を補完できます。</div>` : `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
+  if (!list.length) { $('lib').innerHTML = `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
     const groups = new Map();
     list.forEach(l => { const d = new Date(l.addedAt), k = `${d.getFullYear()}年${d.getMonth() + 1}月`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
@@ -1722,7 +1712,6 @@ $('deckTrack').addEventListener('scroll', () => {
 });
 $('deckPrev').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) - 1); });
 $('deckNext').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) + 1); });
-$('timeShelf').addEventListener('click',e=>{const b=e.target.closest('[data-video-minutes]');if(!b)return;U.videoMinutes=Number(b.dataset.videoMinutes);renderLib();});
 $('sortSelect').addEventListener('change', e => { state.linkSort = e.target.value; save(); render(); });
 $('searchInput').addEventListener('input', e => {
   U.query = e.target.value;
