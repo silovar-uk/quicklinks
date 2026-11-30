@@ -159,7 +159,8 @@ const checks = [
       const before = await firstVisible();
       await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(NEW_URL('keep-' + name));
       await page.locator('.hand-drawers [data-url-save-to="まなび"]').click();
-      await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
+      await page.locator('#linkSheet[open] #fTags [data-name="まなび"]').click();
+      await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
       await page.waitForTimeout(150);
       const after = await page.evaluate(id => document.getElementById(id).getBoundingClientRect().top, before.id);
       assert.equal((await itemsOf(page, NEW_URL('keep-' + name))).length, 1, `${name}: 保存されない`);
