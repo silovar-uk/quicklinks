@@ -225,3 +225,6 @@
   .ql-reader-toolbar .btn,.ql-reader-header .btn,.ql-reader-footer .btn,.ql-read,.ql-expand{min-height:44px}
   .ql-thought-card .ql-read{min-height:36px}
 }
+
+.ql-thought-item:not(.ql-is-expanded) .ql-thought-open{cursor:pointer}
+.ql-reader-content{max-inline-size:40em}

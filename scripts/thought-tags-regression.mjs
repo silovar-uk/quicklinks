@@ -77,6 +77,48 @@ async function scenario(name, engine, width) {
       assert.equal(await page.locator('#lib .ql-thought-item').count(),1,name+': desktop tag search');
     }
 
+    // Reader acceptance: long body, all appends, disclosure, density, and safe focus return.
+    if(width>=900) await page.locator('#searchInput').fill('');
+    const longBody = '長文の読み返しを確認する。\n'+('思考の内容と背景を確認するための長い文章。\n'.repeat(180))+'末尾の確認';
+    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-thought-input').fill(longBody);
+    await page.locator('#ql-save').click();
+    await page.locator('[data-ql-list="thoughts"]').click();
+    const longCard=page.locator('#lib .ql-thought-item').filter({hasText:'長文の読み返しを確認する。'});
+    for(const text of ['最初の追記','二番目の追記']){
+      await longCard.locator('[data-thought-action="append"]').click();
+      await page.locator('#ql-thought-input').fill(text);
+      await page.locator('#ql-save').click();
+    }
+    const more=longCard.locator('[data-thought-action="expand"]');
+    await more.waitFor({state:'visible'});
+    assert.match(await longCard.locator('.ql-read-label').textContent(),/全文/);
+    await more.click();
+    assert.equal(await more.getAttribute('aria-expanded'),'true');
+    assert.equal(await longCard.locator('.ql-preview-body').evaluate(el=>el.scrollHeight<=el.clientHeight+1),true);
+    await more.click();
+    assert.equal(await more.getAttribute('aria-expanded'),'false');
+    const read=longCard.locator('[data-thought-action="read"]');
+    await read.click();
+    const reader=page.locator('#ql-reader');
+    await reader.waitFor({state:'visible'});
+    assert.equal(await page.locator('#ql-thought-dialog').isVisible(),false);
+    assert.equal(await page.locator('#ql-reader-content .ql-reader-text').first().textContent(),longBody);
+    assert.equal(await page.locator('#ql-reader-content .ql-reader-history').count(),2);
+    assert.match(await page.locator('#ql-reader-content').textContent(),/最初の追記[\s\S]*二番目の追記/);
+    await reader.locator('[data-reader="larger"]').click();
+    assert.equal(await page.locator('#ql-reader-size').textContent(),'18px');
+    await page.locator('#ql-reader-scroll').press('End');
+    await page.waitForFunction(()=>document.getElementById('ql-reader-progress').value>95);
+    await page.keyboard.press('Escape');
+    await reader.waitFor({state:'hidden'});
+    assert.equal(await read.evaluate(el=>document.activeElement===el),true);
+    assert.equal((await readNotes()).find(n=>n.body===longBody).history.length,2);
+    const short=page.locator('#lib .ql-thought-item').filter({hasText:'タグなしのメモ'});
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('#lib .ql-thought-item')).some(x=>x.textContent.includes('タグなしのメモ')&&x.querySelector('.ql-expand').hidden));
+    assert.equal(await short.locator('.ql-expand').isHidden(),true);
+    await page.locator('#ql-density').click();
+    assert.equal(await page.locator('#ql-density').getAttribute('aria-pressed'),'true');
     assert.deepEqual(errors,[],name+': no runtime errors');
     await page.screenshot({path:'visual-qa/thought-tags-'+name+'-'+width+'.png',fullPage:true});
     console.log('Thought tags UI: PASS '+name+' '+width);

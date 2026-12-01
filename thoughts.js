@@ -81,6 +81,7 @@
   };
   const refresh = () => {
     if (typeof render === 'function') render();
+    if(readerId&&byId('ql-reader')?.open){const current=findNote(readerId);if(current)renderReader(current);else byId('ql-reader').close()}
   };
   const findNote = id => notes.find(n => n.id === id);
   const day = date => {
@@ -654,7 +655,6 @@ function renderLibrary({U,state,itemHtml}) {
       body:value,tags:normalizeTags(editTags),created:new Date().toISOString(),history:[],done:false,
       ...(makeTask ? {task:{title:value.split('\n').find(Boolean).slice(0,100),status:'open',dueOn:null,remindAt:null,completedAt:null}} : {})});
     persistNotes();byId('ql-thought-dialog').close();refresh();
-    if(readerId&&byId('ql-reader')?.open){const current=findNote(readerId);if(current)renderReader(current)}
   }
   function onListClick(e) {
     const target=e.target.closest('[data-thought-id]');
@@ -663,7 +663,12 @@ function renderLibrary({U,state,itemHtml}) {
     const id=target.dataset.thoughtId;
     const trigger=e.target.closest('[data-thought-action]');
     const action=trigger?.dataset.thoughtAction;
-    if(!action)return;
+    if(!action){
+      if(e.target.closest('.ql-thought-open')&&!target.classList.contains('ql-is-expanded')&&!window.getSelection()?.toString()){
+        openThoughtReader(id,target.querySelector('[data-thought-action="read"]'));
+      }
+      return;
+    }
     if(action==='read'){openThoughtReader(id,trigger);return}
     if(action==='expand'){setExpanded(target,id);return}
     if(action==='filter-tag'){applyTagFilter(e.target.closest('[data-tag]')?.dataset.tag);return}
