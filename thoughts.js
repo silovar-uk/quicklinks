@@ -237,15 +237,164 @@
       && (settings.mode === 'thoughts' || settings.period !== 'all'
         || (settings.mode === 'mixed' && activeNotes().some(n => withinPeriod(n.created))));
   }
+  // View-only state: never included in synced thought records.
+  const expandedThoughts = new Set();
+  const READER_KEY = 'quicklinks-reader-ui-v1';
+  let readerPrefs = {font:17, density:'compact', ...read(READER_KEY,{})};
+  readerPrefs.font = Math.max(14, Math.min(24, Number(readerPrefs.font)||17));
+  readerPrefs.density = readerPrefs.density==='comfortable'?'comfortable':'compact';
+  let readerId=null, readerOrigin=null, readerObserver=null, previewFrame=0;
+  const historyOf = n => Array.isArray(n?.history)?n.history:[];
+  const countText = s => Array.from(String(s??'')).length;
+  const noteLength = n => countText(n.body)+historyOf(n).reduce((sum,x)=>sum+countText(x.text),0);
+  const noteMeta = n => '本文・追記 '+noteLength(n).toLocaleString('ja-JP')+'文字'+(historyOf(n).length?' · 追記'+historyOf(n).length+'件':'');
+  const plainThought = n => [String(n.body??''),...historyOf(n).map(x=>'【追記 '+dateLabel(x.created)+'】\n'+String(x.text??''))].join('\n\n');
+  function previewTools(n,deck=false) {
+    const expanded=!deck&&expandedThoughts.has(n.id);
+    return '<div class="ql-preview-tools"><span class="ql-preview-count">'+h(noteMeta(n))+'</span>'+
+      (!deck?'<button type="button" class="ql-expand" data-thought-action="expand" aria-expanded="'+expanded+'"'+(expanded?'':' hidden')+'>'+(expanded?'折りたたむ ↑':'続きを読む ↓')+'</button>':'')+
+      '<button type="button" class="ql-read" data-thought-action="read"><span class="ql-read-label">全文を読む</span> ↗</button></div>';
+  }
+  function saveReaderPrefs() {try {saveLocal(READER_KEY,readerPrefs)}catch{}}
+  function measurePreviews() {
+    previewFrame=0;
+    const cards=document.querySelectorAll('.ql-thought-card,.ql-thought-item');
+    const measurements=[];
+    for(const card of cards){
+      const body=card.querySelector('.ql-preview-body');
+      if(!body||!body.clientHeight||!body.clientWidth)continue;
+      const expanded=card.classList.contains('ql-is-expanded');
+      const clipped=!expanded && body.scrollHeight>body.clientHeight+1;
+      const append=card.querySelector('.ql-preview-append');
+      const appendClipped=!!append&&append.scrollHeight>append.clientHeight+1;
+      measurements.push({card,expanded,clipped,appendClipped});
+    }
+    for(const {card,expanded,clipped,appendClipped} of measurements){
+      card.classList.toggle('ql-is-clipped',clipped);
+      const toggle=card.querySelector('.ql-expand');
+      if(toggle)toggle.hidden=!expanded&&!clipped&&!appendClipped;
+      const label=card.querySelector('.ql-read-label');
+      if(label)label.textContent=clipped||appendClipped||card.dataset.hasHistory==='true'?'全文を読む':'読む';
+    }
+  }
+  function queuePreviewMeasure(){
+    if(typeof requestAnimationFrame!=='function'||previewFrame)return;
+    previewFrame=requestAnimationFrame(measurePreviews);
+  }
+  function observePreviews(){
+    if(typeof ResizeObserver==='function'&&!readerObserver){
+      readerObserver=new ResizeObserver(queuePreviewMeasure);
+      for(const id of ['lib','deckTrack','mResults']){const el=byId(id);if(el)readerObserver.observe(el)}
+    }
+    queuePreviewMeasure();
+  }
+  function setExpanded(card,id){
+    const expanded=!expandedThoughts.has(id);
+    if(expanded)expandedThoughts.add(id);else expandedThoughts.delete(id);
+    // Update matching cards in place: preserve scroll and focused controls.
+    for(const item of document.querySelectorAll('.ql-thought-item')){
+      if(item.dataset.thoughtId!==id)continue;
+      item.classList.toggle('ql-is-expanded',expanded);
+      const b=item.querySelector('.ql-expand');
+      if(b){b.hidden=false;b.setAttribute('aria-expanded',String(expanded));b.textContent=expanded?'折りたたむ ↑':'続きを読む ↓'}
+    }
+    if(!expanded&&card.getBoundingClientRect().top<0)card.scrollIntoView({block:'start'});
+    queuePreviewMeasure();
+  }
+  function readerDialog(){
+    let d=byId('ql-reader');
+    if(d)return d;
+    d=document.createElement('dialog');d.id='ql-reader';d.className='ql-reader';
+    d.setAttribute('aria-labelledby','ql-reader-title');
+    d.innerHTML='<header class="ql-reader-header"><div><h2 id="ql-reader-title" tabindex="-1">思ったこと</h2><p id="ql-reader-meta"></p></div><button type="button" class="btn" data-reader="close" aria-label="読書モードを閉じる">閉じる ×</button></header>'+
+      '<div class="ql-reader-toolbar"><button type="button" class="btn quiet" data-reader="smaller" aria-label="文字を小さく">A−</button><output id="ql-reader-size"></output><button type="button" class="btn quiet" data-reader="larger" aria-label="文字を大きく">A＋</button><span class="ql-reader-spacer"></span><button type="button" class="btn quiet" data-reader="copy">全文コピー</button><button type="button" class="btn quiet" data-reader="edit">編集</button><button type="button" class="btn quiet" data-reader="append">追記</button></div>'+
+      '<progress id="ql-reader-progress" max="100" value="0" aria-label="読書の進捗"></progress>'+
+      '<div class="ql-reader-scroll" id="ql-reader-scroll" tabindex="0" aria-label="本文"><article id="ql-reader-content" class="ql-reader-content"></article></div>'+
+      '<footer class="ql-reader-footer"><span id="ql-reader-status" role="status"></span><button class="btn quiet" type="button" data-reader="close">一覧に戻る</button></footer>';
+    document.body.append(d);
+    d.addEventListener('click',async e=>{
+      const b=e.target.closest('[data-reader]');if(!b)return;
+      const a=b.dataset.reader,n=findNote(readerId);
+      if(a==='close'){d.close();return}
+      if(a==='smaller'||a==='larger'){
+        readerPrefs.font=Math.max(14,Math.min(24,readerPrefs.font+(a==='larger'?1:-1)));
+        saveReaderPrefs();applyReaderFont();return;
+      }
+      if(!n)return;
+      if(a==='copy'){
+        try{await navigator.clipboard.writeText(plainThought(n));byId('ql-reader-status').textContent='全文をコピーしました'}
+        catch{byId('ql-reader-status').textContent='コピーできませんでした。本文を選択してコピーしてください。'}
+      }
+      if(a==='edit'||a==='append')openEditor(n.id,a==='append');
+    });
+    d.addEventListener('close',()=>{
+      const origin=readerOrigin;readerOrigin=null;readerId=null;
+      if(!origin)return;
+      const candidate=origin.trigger?.isConnected?origin.trigger: Array.from(document.querySelectorAll('[data-thought-id],[data-id]')).find(el=>(el.dataset.thoughtId||el.dataset.id)===origin.id&&el.closest('#'+origin.root))?.querySelector('[data-thought-action="read"]');
+      if(candidate?.isConnected)candidate.focus({preventScroll:true});
+      for(const [el,top,left] of origin.scroll)if(el.isConnected){el.scrollTop=top;el.scrollLeft=left}
+      window.scrollTo(origin.x,origin.y);
+    });
+    byId('ql-reader-scroll').addEventListener('scroll',updateReaderProgress,{passive:true});
+    d.addEventListener('keydown',e=>{
+      if(e.isComposing||e.keyCode===229||e.ctrlKey||e.metaKey||e.altKey)return;
+      const sc=byId('ql-reader-scroll');
+      if(!['ArrowDown','ArrowUp','PageDown','PageUp','Home','End'].includes(e.key))return;
+      if(e.target.closest('input,textarea,select'))return;
+      e.preventDefault();
+      const amount={ArrowDown:48,ArrowUp:-48,PageDown:sc.clientHeight*.85,PageUp:-sc.clientHeight*.85}[e.key];
+      if(e.key==='Home')sc.scrollTop=0;else if(e.key==='End')sc.scrollTop=sc.scrollHeight;else sc.scrollTop+=amount;
+    });
+    return d;
+  }
+  function updateReaderProgress(){
+    const sc=byId('ql-reader-scroll'),p=byId('ql-reader-progress');
+    if(!sc||!p)return;
+    const max=sc.scrollHeight-sc.clientHeight;
+    p.value=max>0?Math.max(0,Math.min(100,100*sc.scrollTop/max)):100;
+  }
+  function applyReaderFont(){
+    const content=byId('ql-reader-content');
+    if(!content)return;
+    content.style.setProperty('--ql-reader-font',readerPrefs.font+'px');
+    byId('ql-reader-size').textContent=readerPrefs.font+'px';
+    requestAnimationFrame(updateReaderProgress);
+  }
+  function renderReader(n){
+    const content=byId('ql-reader-content');
+    if(!content)return;
+    byId('ql-reader-meta').textContent=dateLabel(n.created)+' · '+noteMeta(n);
+    content.innerHTML='<section><h3>最初の記録</h3><div class="ql-reader-text">'+h(n.body)+'</div></section>'+
+      historyOf(n).map((x,i)=>'<section class="ql-reader-history"><h3>追記 '+(i+1)+' · '+h(dateLabel(x.created))+'</h3><div class="ql-reader-text">'+h(x.text)+'</div></section>').join('')+
+      (thoughtTags(n).length?'<p class="ql-reader-tags">'+thoughtTags(n).map(t=>'#'+h(t)).join('　')+'</p>':'');
+    applyReaderFont();
+  }
+  function openThoughtReader(id,trigger){
+    const n=findNote(id);if(!n)return false;
+    const d=readerDialog();
+    const root=trigger?.closest('#deckTrack,#lib,#mResults')?.id||'lib';
+    const scroll=[];
+    for(let el=trigger;el;el=el.parentElement){if(el.scrollHeight>el.clientHeight||el.scrollWidth>el.clientWidth)scroll.push([el,el.scrollTop,el.scrollLeft])}
+    readerOrigin={id,trigger,root,scroll,x:window.scrollX,y:window.scrollY};
+    readerId=id;renderReader(n);byId('ql-reader-status').textContent='';
+    d.showModal();byId('ql-reader-scroll').scrollTop=0;
+    byId('ql-reader-title').focus({preventScroll:true});updateReaderProgress();
+    return true;
+  }
+  function readCurrentThought(){
+    const current=order[position];
+    if(!isMixed(U)||current?.kind!=='thought')return false;
+    return openThoughtReader(current.id,byId('deckTrack')?.children[position]?.querySelector('[data-thought-action="read"]'));
+  }
   function thoughtDeckHtml(n, i, cur) {
     const latest = Array.isArray(n.history) ? n.history[n.history.length-1] : null;
     const t = task(n);
     return '<article class="card ql-thought-card' + (i===cur?' is-current':'') +
-      '" data-id="' + h(n.id) + '" data-index="' + i + '" aria-label="' + (i+1) + '枚目、思ったこと">' +
+      '" data-id="' + h(n.id) + '" data-has-history="'+(historyOf(n).length>0)+'" data-index="' + i + '" aria-label="' + (i+1) + '枚目、思ったこと">' +
       '<div class="card-meta"><span class="src">思ったこと</span><span class="mood">' + (t?'タスクあり':'自分の記録') +
       '</span></div><span class="card-reason">' + h(ago(n.created)) + 'に残した</span>' +
-      '<h3 class="card-title text clamp6">' + h(n.body) + '</h3>' +
-      (latest?'<p class="card-desc clamp3">追記：'+h(latest.text)+'</p>':'') +
+      '<div class="ql-deck-preview"><button type="button" class="ql-deck-read-body" data-thought-action="read" aria-label="思ったことを読む"><span class="card-title text clamp3 ql-preview-body">' + h(n.body) + '</span></button></div>' +
+      previewTools(n,true) +
       (t ? '<p class="ql-task-subtitle">' + h(taskTitle(n)) + (dueText(n)?' · '+h(dueText(n)):'')+'</p>':'') +
       '<div class="card-actions">' +
       (t?'<button class="btn primary" type="button" data-thought-action="task-toggle">' +
@@ -312,6 +461,7 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
     const id = card.dataset.id, action = event.target.closest('[data-thought-action]')?.dataset.thoughtAction;
     if (action) {
       event.preventDefault();
+      if (action === 'read') {openThoughtReader(id,event.target.closest('[data-thought-action]'));return true}
       if (action === 'done') update(id, n => ({...n,done:true,updated:new Date().toISOString()}));
       if (action === 'taskify') taskify(id);
       if (action === 'task-toggle') toggleTask(id);
@@ -325,13 +475,13 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
   function thoughtItemHtml(n) {
     const latest=Array.isArray(n.history)?n.history[n.history.length-1]:null;
     const t=task(n);
-    return '<article class="item ql-thought-item" data-thought-id="' + h(n.id) + '">' +
-      '<button type="button" class="item-main ql-thought-open" data-thought-action="edit">' +
+    return '<article class="item ql-thought-item'+(expandedThoughts.has(n.id)?' ql-is-expanded':'')+'" data-has-history="'+(historyOf(n).length>0)+'" data-thought-id="' + h(n.id) + '">' +
+      '<div class="item-main ql-thought-open">' +
       '<span class="item-meta"><span class="src">思ったこと</span><span>' + h(ago(n.created)) +
       '</span>' + (n.done?'<span>見返し終了</span>':'') + '</span>' +
-      '<span class="item-title clamp2">' + h(n.body) + '</span>' +
-      (latest?'<span class="item-desc clamp3">追記：'+h(latest.text)+'</span>':'') +
-      '</button>' + tagButtons(n) +
+      '<div class="item-title clamp2 ql-preview-body">' + h(n.body) + '</div>' +
+      (latest?'<div class="item-desc clamp3 ql-preview-append">最新の追記：'+h(latest.text)+'</div>':'') +
+      '</div>' + previewTools(n) + tagButtons(n) +
       (t?'<div class="ql-task-line"><button type="button" class="ql-task-check" data-thought-action="task-toggle" aria-label="' +
       (t.status==='done'?'タスクを再開':'タスクを完了')+'">' + (t.status==='done'?'☑':'□') +
       '</button><span class="' + (t.status==='done'?'ql-task-done':'') + '">' + h(taskTitle(n)) + '</span>' +
@@ -340,7 +490,7 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
       '<div class="item-foot ql-thought-foot"><span class="by">' + h(dateLabel(n.created)) + '</span>' +
       (t?'<button class="btn quiet" type="button" data-thought-action="task-edit">期限・通知</button>':
       '<button class="btn quiet" type="button" data-thought-action="taskify">＋ やることにする</button>') +
-      '<button class="btn quiet" type="button" data-thought-action="append">追記</button>' +
+      '<button class="btn quiet" type="button" data-thought-action="edit">編集</button><button class="btn quiet" type="button" data-thought-action="append">追記</button>' +
       (!t?'<button class="btn quiet" type="button" data-thought-action="toggle">' +
       (n.done?'再表示':'見返し終了')+'</button>':'') +
       '<button class="btn quiet" type="button" data-thought-action="delete" aria-label="削除">削除</button>' +
@@ -354,6 +504,7 @@ function renderLibrary({U,state,itemHtml}) {
     const normal = U.view === 'links' && U.drawer === 'ALL' && U.kind === 'all' && !U.query.trim();
     const toolbar = byId('ql-list-toggle');
     if (toolbar) toolbar.hidden = !normal;
+    const density=byId('ql-density');if(density)density.hidden=!(normal&&(listMode==='thoughts'||listMode==='all'||listMode==='tasks'));
     if (U.query.trim()) selectedTag='';
     const tagBar = byId('ql-tag-filter');
     if (tagBar) {
@@ -503,13 +654,18 @@ function renderLibrary({U,state,itemHtml}) {
       body:value,tags:normalizeTags(editTags),created:new Date().toISOString(),history:[],done:false,
       ...(makeTask ? {task:{title:value.split('\n').find(Boolean).slice(0,100),status:'open',dueOn:null,remindAt:null,completedAt:null}} : {})});
     persistNotes();byId('ql-thought-dialog').close();refresh();
+    if(readerId&&byId('ql-reader')?.open){const current=findNote(readerId);if(current)renderReader(current)}
   }
   function onListClick(e) {
     const target=e.target.closest('[data-thought-id]');
     if (!target)return;
     e.stopPropagation();
     const id=target.dataset.thoughtId;
-    const action=e.target.closest('[data-thought-action]')?.dataset.thoughtAction||'edit';
+    const trigger=e.target.closest('[data-thought-action]');
+    const action=trigger?.dataset.thoughtAction;
+    if(!action)return;
+    if(action==='read'){openThoughtReader(id,trigger);return}
+    if(action==='expand'){setExpanded(target,id);return}
     if(action==='filter-tag'){applyTagFilter(e.target.closest('[data-tag]')?.dataset.tag);return}
     if(action==='edit')openEditor(id);
     else if(action==='taskify')taskify(id);
@@ -580,6 +736,10 @@ function renderLibrary({U,state,itemHtml}) {
     tagFilter.addEventListener('click',e=>{
       if(e.target.closest('[data-clear-tag]'))applyTagFilter('');
     });
+    const density=document.createElement('button');density.type='button';density.id='ql-density';density.className='btn quiet ql-density';
+    const applyDensity=()=>{density.textContent=readerPrefs.density==='compact'?'表示：コンパクト':'表示：ゆったり';density.setAttribute('aria-pressed',String(readerPrefs.density==='comfortable'));byId('lib').classList.toggle('ql-comfortable',readerPrefs.density==='comfortable');queuePreviewMeasure()};
+    density.addEventListener('click',()=>{readerPrefs.density=readerPrefs.density==='compact'?'comfortable':'compact';saveReaderPrefs();applyDensity()});
+    if(typeof byId('lib').classList.toggle==='function'){byId('sortSelect').before(density);applyDensity()}
     byId('lib').addEventListener('click',onListClick);
     byId('mResults').addEventListener('click',onListClick);
     function renderListButtons() {
@@ -663,8 +823,8 @@ function renderLibrary({U,state,itemHtml}) {
     refresh();
   }
 
-  window.QLThoughts={isMixed,renderMixedDeck,renderLibrary,markCurrent,setPos,
-    currentPos:()=>position,handleDeckCard,renderMobileSearch,
+  window.QLThoughts={isMixed,renderMixedDeck:(args)=>{const result=renderMixedDeck(args);observePreviews();return result},renderLibrary:(args)=>{renderLibrary(args);observePreviews()},markCurrent,setPos,
+    currentPos:()=>position,handleDeckCard,readCurrentThought,renderMobileSearch:(q)=>{renderMobileSearch(q);observePreviews()},
     exportNotes:()=>notes.map(n=>({...n})),importNotes};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
   else init();

@@ -1816,7 +1816,7 @@ document.addEventListener('keydown', e => {
   if (hand()) return; // スマホでは効かせない
   const k = e.key;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k' || k === '/') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); return; }
-  if (k === 'Enter' && NEXT.id && Date.now() < NEXT.until && !e.target.closest('a')) { e.preventDefault(); const id = NEXT.id; NEXT.id = null; $('toast').hidden = true; openLink(id); return; }
+  if (k === 'Enter' && NEXT.id && Date.now() < NEXT.until && !e.target.closest('a, button')) { e.preventDefault(); const id = NEXT.id; NEXT.id = null; $('toast').hidden = true; openLink(id); return; }
   if (U.view === 'links' && !U.query.trim() && (k === 'ArrowRight' || k === 'ArrowLeft')) {
     e.preventDefault();
     const mk = deck(U.drawer, U.kind);
@@ -1825,6 +1825,7 @@ document.addEventListener('keydown', e => {
   }
   if (U.view === 'links' && !U.query.trim() && k === 'Enter' && !e.target.closest('a, button')) {
     e.preventDefault();
+    if (window.QLThoughts?.readCurrentThought?.()) return;
     const mk = deck(U.drawer, U.kind);
     const id = mk.order[mk.pos];
     if (id) openLink(id);

@@ -14,7 +14,7 @@ function makeHarness(initialNotes = []) {
   const marker = '  window.QLThoughts={isMixed';
   assert.ok(thoughtCode.includes(marker), 'test hook insertion point must exist');
   const source = thoughtCode.replace(marker,
-    '  window.__thoughtTest={openEditor,saveEditor,addEditorTag,applyTagFilter,taskify,normalizeTags};\n' + marker);
+    '  window.__thoughtTest={openEditor,saveEditor,addEditorTag,applyTagFilter,taskify,normalizeTags,noteLength,plainThought,thoughtItemHtml,thoughtDeckHtml};\n' + marker);
   const nodes = {}, listeners = {};
   function element(id = '') {
     return {
@@ -272,4 +272,23 @@ test('Sync serialization keeps missing legacy tags distinct from explicit []', (
   assert.equal(Object.prototype.hasOwnProperty.call(records[0],'tags'),false);
   assert.deepEqual(asArray(records[1].tags),[]);
   assert.deepEqual(asArray(records[2].tags),['仕事']);
+});
+
+test('Thought reader metadata and copy include every append without changing data',()=>{
+  const n={id:'reader',body:'原文\n改行',created:'2026-11-17T00:00:00Z',history:[{text:'追記A',created:'2026-11-18T00:00:00Z'},{text:'追記B',created:'2026-11-19T00:00:00Z'}]};
+  const h=makeHarness([n]);
+  assert.equal(h.test.noteLength(n),11);
+  assert.match(h.test.plainThought(n),/原文\n改行[\s\S]*追記A[\s\S]*追記B/);
+  assert.equal(JSON.stringify(h.api.exportNotes()[0]),JSON.stringify(n));
+});
+test('List and deck expose reading separately from edits and escape HTML',()=>{
+  const n={id:'reader',body:'<img src=x onerror=alert(1)>',created:'2026-11-17T00:00:00Z',history:[],done:false};
+  const h=makeHarness([n]);
+  const html=h.test.thoughtItemHtml(n),deck=h.test.thoughtDeckHtml(n,0,0);
+  assert.match(html,/data-thought-action="read"/);
+  assert.match(html,/data-thought-action="expand" aria-expanded="false"/);
+  assert.match(html,/data-thought-action="edit"/);
+  assert.match(deck,/data-thought-action="read"/);
+  assert.doesNotMatch(html,/<img src=x/);
+  assert.match(html,/&lt;img/);
 });
