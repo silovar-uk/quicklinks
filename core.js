@@ -443,6 +443,7 @@ const GENERIC_DESC = [/^作成した動画を友だち、家族、世界中の�
 
 function sourceOf(url) {
   const h = hostOf(url), u = String(url);
+  if (h === 'silovar-uk.github.io' && /^https:\/\/silovar-uk\.github\.io\/quicklinks\/#recovery=/.test(u)) return {src:'復元待ち',kind:'deep'};
   if (h === 'x.com' || h === 'twitter.com') return { src: 'X', kind: 'quick' };
   if (/youtu\.?be/.test(h)) return u.includes('/shorts/') ? { src: 'ショート', kind: 'quick' } : { src: '動画', kind: 'deep' };
   if (h === 'note.com') return { src: 'note', kind: 'deep' };
