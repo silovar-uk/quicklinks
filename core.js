@@ -87,7 +87,54 @@ const state = {
   promptCategories: ['未分類']
 };
 
-function save() {
+// A stale browser tab must not replace the entire library with its old snapshot.
+let localBaseline = null;
+function readStoredLibrary() {
+  const raw=localStorage.getItem(STORAGE_KEY);
+  if (!raw) return null;
+  const data=JSON.parse(raw);
+  if (!Array.isArray(data.items) || !Array.isArray(data.promptMemos)) throw Error('端末データの形式が不正です');
+  return data;
+}
+function librarySnapshot(data=state) {
+  return JSON.parse(JSON.stringify({items:data.items || [],promptMemos:data.promptMemos || [],projects:data.projects || [],promptCategories:data.promptCategories || [],projectColors:data.projectColors || {}}));
+}
+function equalLocal(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
+function rebaseLocalRecords(base,local,stored) {
+  const map=xs=>new Map(xs.map(x=>[x.id,x]));
+  const B=map(base), L=map(local), R=map(stored), result=[];
+  for(const id of new Set([...L.keys(),...R.keys()])) {
+    const b=B.get(id),l=L.get(id),r=R.get(id);
+    if(!l) { if(!b && r) result.push(r); continue; }
+    if(!r) { if(!b || !equalLocal(l,b)) result.push(l); continue; }
+    if(!b) { result.push(l); continue; }
+    const item={...r};
+    for(const key of new Set([...Object.keys(b),...Object.keys(l)])) {
+      if(!equalLocal(l[key],b[key])) item[key]=l[key];
+    }
+    result.push(item);
+  }
+  return result;
+}
+function rebaseLocalNames(base,local,stored) {
+  return [...new Set([...stored.filter(x=>!base.includes(x)||local.includes(x)),...local.filter(x=>!base.includes(x))])];
+}
+function refreshLocalLibrary() {
+  const data=readStoredLibrary();
+  if(!data) return false;
+  const stored=librarySnapshot(data);
+  if(!localBaseline) {localBaseline=stored;return false;}
+  if(equalLocal(stored,localBaseline)) return false;
+  state.items=normalizeLinkItems(rebaseLocalRecords(localBaseline.items,state.items,stored.items));
+  state.promptMemos=normalizePromptItems(rebaseLocalRecords(localBaseline.promptMemos,state.promptMemos,stored.promptMemos));
+  state.projects=normalizeProjects(rebaseLocalNames(localBaseline.projects,state.projects,stored.projects),state.items);
+  state.promptCategories=normalizePromptCategories(rebaseLocalNames(localBaseline.promptCategories,state.promptCategories,stored.promptCategories),state.promptMemos);
+  state.projectColors={...stored.projectColors,...Object.fromEntries(Object.entries(state.projectColors).filter(([k,v])=>!equalLocal(v,localBaseline.projectColors[k])))};
+  localBaseline=stored;
+  return true;
+}
+function save(replaceFromSync=false) {
+  if(!replaceFromSync) refreshLocalLibrary();
   const payload = {
     activeTab: state.activeTab,
     query: state.query,
@@ -108,6 +155,7 @@ function save() {
     promptCategories: state.promptCategories
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  localBaseline=librarySnapshot(payload);
 }
 
 function load() {
@@ -522,8 +570,7 @@ function memoriesOf(pool, t) {
 }
 
 // 今日の束の並び・位置を返す。すでにあれば持っている並びをそのまま使い、
-// 消えた項目(手放した・削除された)だけを間引く。今日新しく保存したものは、
-// この並びに新規追加しない(=明日の束から入る)
+// 消えた項目だけを間引き、新規保存・同期項目は末尾に追加して現在の位置を保つ。
 function deck(drawer, kind) {
   const key = `${drawer}|${kind}`;
   const t = Date.now();
@@ -531,9 +578,10 @@ function deck(drawer, kind) {
   let entry = MK.decks[key];
   if (entry) {
     const filtered = entry.order.filter(id => poolIds.has(id));
-    if (filtered.length !== entry.order.length) {
-      entry.order = filtered;
-      entry.pos = Math.min(entry.pos, Math.max(0, filtered.length - 1));
+    const added=[...poolIds].filter(id=>!entry.order.includes(id));
+    if (filtered.length !== entry.order.length || added.length) {
+      entry.order = [...filtered,...added];
+      entry.pos = Math.min(entry.pos, Math.max(0, entry.order.length - 1));
       Object.keys(entry.mem || {}).forEach(id => { if (!poolIds.has(id)) delete entry.mem[id]; });
       saveMK();
     }
@@ -571,6 +619,7 @@ function letGoLink(id, deckKey) {
   const idx = state.items.findIndex(item => item.id === id);
   if (idx < 0) return null;
   const [item] = state.items.splice(idx, 1);
+  window.QuickLinksSync?.recordDeletion('links',item.id);
   state.projects = normalizeProjects(state.projects, state.items);
   let deckSnapshot = null;
   const entry = MK.decks[deckKey];
@@ -592,6 +641,8 @@ function letGoLink(id, deckKey) {
 function restoreLetGo(snapshot) {
   if (!snapshot) return;
   const index = Math.min(Math.max(snapshot.index, 0), state.items.length);
+  // A published tombstone may still exist on another device. Restore as a fresh record.
+  if(window.QuickLinksSync?.getMeta().enabled) snapshot.item={...snapshot.item,id:uid('link'),updatedAt:new Date().toISOString()};
   state.items.splice(index, 0, snapshot.item);
   state.projects = normalizeProjects(state.projects, state.items);
   if (snapshot.deck) {
@@ -1685,6 +1736,10 @@ function importFromText(text, mode = 'merge') {
   }
 
   if (mode === 'replace') {
+    refreshLocalLibrary();
+    const nextIds=new Set(importedLinks.map(x=>x.id)), nextPromptIds=new Set(importedPrompts.map(x=>x.id));
+    state.items.filter(x=>!nextIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('links',x.id));
+    state.promptMemos.filter(x=>!nextPromptIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('prompts',x.id));
     state.items = importedLinks;
     state.projects = normalizeProjects(importedProjects, importedLinks);
     state.projectColors = importedColors || {};
@@ -1735,6 +1790,9 @@ function dedupe() {
     else { promptMap.set(key, newPrompts.length); newPrompts.push(memo); }
   });
   if (!removedLinks && !removedPrompts) return { removedLinks: 0, removedPrompts: 0 };
+  const keptLinks=new Set(newLinks.map(x=>x.id)), keptPrompts=new Set(newPrompts.map(x=>x.id));
+  state.items.filter(x=>!keptLinks.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('links',x.id));
+  state.promptMemos.filter(x=>!keptPrompts.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('prompts',x.id));
   state.items = newLinks; state.promptMemos = newPrompts;
   state.projects = normalizeProjects(state.projects, state.items);
   state.promptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
@@ -1743,7 +1801,10 @@ function dedupe() {
 }
 
 function resetAll() {
+  // A device-only reset must never become a shared deletion.
+  window.QuickLinksSync?.disconnect();
   localStorage.removeItem(STORAGE_KEY);
+  localBaseline=null;
   localStorage.removeItem(MK_KEY);
   window.QLThoughts?.importNotes?.([], 'replace');
   Object.assign(state, {
@@ -1760,3 +1821,4 @@ function render() { /* ui.js が上書きする */ }
 function toast(_message, _options) { /* ui.js が上書きする */ }
 
 load();
+localBaseline=librarySnapshot(state);
