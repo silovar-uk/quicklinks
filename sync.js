@@ -183,7 +183,7 @@
       recovery: clone(meta.base?.recovery || [])
     };
   }
-  function ids(list) { return new Map((list || []).map(x => [String(x.id), x])); }
+  function ids(list) { return new Map((Array.isArray(list)?list:[]).filter(x=>x&&typeof x==='object'&&!Array.isArray(x)).map(x => [String(x.id), x])); }
 
   function recordDeletion(kind,id) {
     if(!meta.syncing) refreshMetaFromStorage();
@@ -251,10 +251,14 @@
       const k = JSON.stringify([x.title || '', x.body || '', x.categoryName || '未分類']), list = exact.get(k) || [];
       list.push(x); exact.set(k, list);
     });
+    const promptCounts=new Map(),usedPrompts=new Set((out.prompts||[]).filter(x=>rpid.has(x.id)).map(x=>x.id));
+    const promptKey=x=>JSON.stringify([x.title||'',x.body||'',x.categoryName||'未分類']);
+    (out.prompts||[]).forEach(x=>{const k=promptKey(x);promptCounts.set(k,(promptCounts.get(k)||0)+1);});
     out.prompts = (out.prompts || []).map(x => {
       if (rpid.has(x.id)) return x;
       const m = exact.get(JSON.stringify([x.title || '', x.body || '', x.categoryName || '未分類'])) || [];
-      return m.length === 1 ? { ...x, id: m[0].id } : x;
+      if(m.length!==1||promptCounts.get(promptKey(x))!==1||usedPrompts.has(m[0].id)) return x;
+      usedPrompts.add(m[0].id);return {...x,id:m[0].id};
     });
     return out;
   }
@@ -340,7 +344,7 @@
         // Only content changes count, not background metadata or click counters.
         if(kind==='links' && B.has(id)) {
           const b=B.get(id),l=L.get(id),r=R.get(id);
-          const changed=x=>x && ['title','url','note','projectName','favoriteType','favoriteExpiry'].some(k=>!same(x[k],b[k]));
+          const changed=x=>x && ['title','url','note','projectName','favoriteType','favoriteExpiry'].some(k=>x[k]!==undefined && (!['title','url'].includes(k)||String(x[k]||'').trim()) && !same(x[k],b[k]));
           if(changed(l)||changed(r)) {
             const edited=changed(l)?l:r;
             conflicts.push({path:'links.'+id+'.delete',type:'delete-edit',edited:clone(edited),local:changed(l)?clone(l):null,remote:changed(r)?clone(r):null});
@@ -960,6 +964,7 @@
     let n = document.getElementById('syncResult');
     if (!n) { n=document.createElement('div'); n.id='syncResult'; n.className='quick-sync-result'; document.body.appendChild(n); }
     n.innerHTML = '<strong>✓ ' + (pendingLocalChanges ? '同期済み・続きも反映します' : '同期完了') + '</strong><span>この端末 → 共有　' + esc(resultText(r.localToShared)) + '</span><span>共有 → この端末　' + esc(resultText(r.sharedToLocal)) + '</span>' + (pendingLocalChanges ? '<span>同期中に行った変更は消さず、続けて同期します。</span>' : '');
+    if(meta.base?.recovery?.length){const warning=document.createElement('span');warning.textContent='要確認の旧形式データ '+meta.base.recovery.length+'件を保持中（管理から書き出し可能）';n.appendChild(warning);}
     n.classList.add('show'); clearTimeout(n._t); n._t=setTimeout(() => n.classList.remove('show'), 3500);
   }
   function handleError(e) {
