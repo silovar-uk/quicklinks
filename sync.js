@@ -58,6 +58,7 @@
       syncing: false,
       lastSyncedAt: '',
       lastError: '',
+      history: [],
       etag: '',
       tombstones: { links: {}, prompts: {}, thoughts: {} },
       base: null,
@@ -89,6 +90,8 @@
   let meta = loadMeta();
   function saveMeta() {
     // 一時状態を永続化しない。Safari が通信途中でページを止めても次回起動で復旧できる。
+    let prior=null;try{prior=JSON.parse(localStorage.getItem(META_KEY)||'null');}catch(_){}
+    if(meta.enabled && prior?.vaultId===meta.vaultId) meta.tombstones=mergeTombstones(prior.tombstones,meta.tombstones);
     const stored = clone(meta);
     delete stored.syncing;
     localStorage.setItem(META_KEY, JSON.stringify(stored));
@@ -181,19 +184,19 @@
   }
   function ids(list) { return new Map((list || []).map(x => [String(x.id), x])); }
 
+  function recordDeletion(kind,id) {
+    if(!meta.syncing) refreshMetaFromStorage();
+    if(!meta.enabled || !meta.tombstones[kind] || !id) return;
+    meta.tombstones[kind][id]=now();
+    meta.dirty=true;
+    saveMeta();
+    scheduleAutoSync();
+  }
   function observe() {
     if (!meta.enabled || meta.syncing) return;
     const next = payload();
     const prev = meta.observed || next;
-    const a = ids(prev.links), b = ids(next.links), c = ids(prev.prompts), d = ids(next.prompts),
-      e = ids(prev.thoughts), f = ids(next.thoughts);
-    const t = now();
-    a.forEach((_, id) => { if (!b.has(id)) meta.tombstones.links[id] = t; });
-    c.forEach((_, id) => { if (!d.has(id)) meta.tombstones.prompts[id] = t; });
-    e.forEach((_, id) => { if (!f.has(id)) meta.tombstones.thoughts[id] = t; });
-    b.forEach((_, id) => { if (!a.has(id) && meta.tombstones.links[id]) delete meta.tombstones.links[id]; });
-    d.forEach((_, id) => { if (!c.has(id) && meta.tombstones.prompts[id]) delete meta.tombstones.prompts[id]; });
-    f.forEach((_, id) => { if (!e.has(id) && meta.tombstones.thoughts[id]) delete meta.tombstones.thoughts[id]; });
+    // Absence is not deletion. Only explicit UI operations create tombstones.
     next.tombstones = clone(meta.tombstones);
     if (!same(prev, next)) meta.dirty = true;
     meta.observed = clone(next);
@@ -219,11 +222,9 @@
   function canonicalUrl(v) {
     try {
       const u = new URL(String(v || ''));
-      u.hash = '';
       u.hostname = u.hostname.toLowerCase();
-      if (u.pathname !== '/') u.pathname = u.pathname.replace(/\/+$/, '');
       return u.toString();
-    } catch (_) { return String(v || '').replace(/#.*$/, '').replace(/\/+$/, ''); }
+    } catch (_) { return String(v || ''); }
   }
   function bootstrap(local, remote) {
     const out = clone(local);
@@ -233,10 +234,15 @@
       const k = canonicalUrl(x.url), list = byUrl.get(k) || [];
       list.push(x); byUrl.set(k, list);
     });
+    const localCounts=new Map();
+    (out.links || []).forEach(x=>{const k=canonicalUrl(x.url);localCounts.set(k,(localCounts.get(k)||0)+1);});
+    const used=new Set((out.links || []).filter(x=>rid.has(x.id)).map(x=>x.id));
     out.links = (out.links || []).map(x => {
       if (rid.has(x.id)) return x;
       const m = byUrl.get(canonicalUrl(x.url)) || [];
-      return m.length === 1 ? { ...x, id: m[0].id } : x;
+      if(m.length!==1 || localCounts.get(canonicalUrl(x.url))!==1 || used.has(m[0].id)) return x;
+      used.add(m[0].id);
+      return {...x,id:m[0].id};
     });
     const rpid = new Set((remote.prompts || []).map(x => x.id));
     const exact = new Map();
@@ -261,8 +267,10 @@
     return out;
   }
   function mergeRecord(kind, base, local, remote, conflicts) {
-    if (!base && !local) return clone(remote);
-    if (!base && !remote) return clone(local);
+    // No tombstone: a missing replica is unknown, never an empty record.
+    if (!local && !remote) return clone(base);
+    if (!local) return clone(remote);
+    if (!remote) return clone(local);
     const id = local?.id || remote?.id || base?.id;
     const out = { id };
     const fields = kind === 'links'
@@ -316,7 +324,19 @@
   function mergeCollection(kind, base, local, remote, tomb, conflicts) {
     const B = ids(base), L = ids(local), R = ids(remote), out = [];
     new Set([...B.keys(), ...L.keys(), ...R.keys(), ...Object.keys(tomb || {})]).forEach(id => {
-      if (tomb?.[id]) return;
+      if (tomb?.[id]) {
+        // A deliberate edit and a deletion are competing user intentions.
+        // Only content changes count, not background metadata or click counters.
+        if(kind==='links' && B.has(id)) {
+          const b=B.get(id),l=L.get(id),r=R.get(id);
+          const changed=x=>x && ['title','url','note','projectName','favoriteType','favoriteExpiry'].some(k=>!same(x[k],b[k]));
+          if(changed(l)||changed(r)) {
+            const edited=changed(l)?l:r;
+            conflicts.push({path:'links.'+id+'.delete',type:'delete-edit',edited:clone(edited),local:changed(l)?clone(l):null,remote:changed(r)?clone(r):null});
+          }
+        }
+        return;
+      }
       const x = mergeRecord(kind, B.get(id), L.get(id), R.get(id), conflicts);
       if (x) out.push(x);
     });
@@ -349,9 +369,19 @@
     const out = clone(merged);
     conflicts.forEach((c, i) => {
       const parts = c.path.split('.'), kind = parts[0], id = parts[1], field = parts[2];
+      if(c.type==='delete-edit') {
+        if(choices?.[i]!=='delete') {
+          const chosen=choices?.[i]==='remote' ? c.remote : choices?.[i]==='local' ? c.local : c.edited;
+          const item={...clone(chosen||c.edited),id:uid('link'),updatedAt:now()};
+          out.links.push(item);
+          out.projects=uniq([...out.projects,item.projectName]);
+        }
+        return;
+      }
       const item = (out[kind] || []).find(x => x.id === id);
       if (item) item[field] = clone((choices?.[i] || 'local') === 'remote' ? c.remote : c.local);
     });
+    out.links.sort((a,b)=>a.id.localeCompare(b.id));
     return out;
   }
 
@@ -458,8 +488,67 @@
     return { conflict:false, etag:r.headers.get('ETag') || '' };
   }
 
+  const BACKUP_KEY='quick-links-sync-last-good-v1';
+  function backups() {
+    const out=[];
+    for(const key of [BACKUP_KEY,'quick-links-sync-previous-good-v1']) {
+      try {const x=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(x?.data?.links))out.push(x);}catch(_){}
+    }
+    return out;
+  }
+  function downloadBackup(b) {
+    const data=b.data;
+    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]}};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='quick_links_sync_backup_'+String(b.savedAt||'').replace(/[^0-9]/g,'')+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
+  function showBackups() {
+    const list=backups();
+    openSyncModal('同期前のバックアップ',list.length?'<p class="settings-lead">端末内の履歴です。現在のデータは上書きしません。まずJSONを保存してください。</p>'+list.map((b,i)=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(b.savedAt))+' · リンク'+b.data.links.length+'件</strong><button class="btn ghost" type="button" data-backup="'+i+'">JSONを書き出す</button><button class="btn ghost" type="button" data-restore="'+i+'">不足リンクだけ復元</button></div>').join(''):'<p class="settings-lead">この端末に同期前バックアップはありません。</p>');
+    document.querySelectorAll('[data-backup]').forEach(el=>el.onclick=()=>downloadBackup(list[Number(el.dataset.backup)]));
+    document.querySelectorAll('[data-restore]').forEach(el=>el.onclick=()=>{
+      if(meta.syncing||syncQueued){toast('同期終了後に復元してください');return;}
+      refreshLocalLibrary();
+      const b=list[Number(el.dataset.restore)], current=new Set(state.items.map(x=>canonicalUrl(x.url)));
+      const missing=normalizeLinkItems(b.data.links).filter(x=>!current.has(canonicalUrl(x.url)));
+      if(!missing.length){toast('不足リンクはありません');return;}
+      if(!confirm(missing.length+'件を新しいリンクとして復元しますか？ 意図して削除したリンクも含まれる場合があります。'))return;
+      // New IDs avoid the old deletion tombstones. Never replace current records.
+      state.items.push(...missing.map(x=>({...x,id:uid('link'),updatedAt:now()})));
+      state.projects=normalizeProjects(state.projects,state.items);
+      save();render();closeSyncModal();toast(missing.length+'件を復元しました');
+    });
+  }
+  function validateMerged(data) {
+    for(const kind of ['links','prompts','thoughts']) {
+      if(!Array.isArray(data[kind])) throw Error('同期データの形式が不正です');
+      const seen=new Set();
+      for(const x of data[kind]) {
+        if(!x || !x.id || seen.has(x.id) || (kind==='links' && (!x.title || !x.url))) throw Error('不正な同期データを検出したため中断しました');
+        seen.add(x.id);
+      }
+    }
+  }
+  function protectBeforeWrite(local,data) {
+    validateMerged(data);
+    const nextIds=ids(data.links);
+    // Only a tombstone or a verified one-to-one bootstrap alias can explain a missing ID.
+    for(const x of local.links) {
+      if(nextIds.has(x.id) || data.tombstones?.links?.[x.id]) continue;
+      const matches=data.links.filter(y=>canonicalUrl(x.url)===canonicalUrl(y.url));
+      if(matches.length!==1 || local.links.filter(y=>canonicalUrl(y.url)===canonicalUrl(x.url)).length!==1) throw Error('リンクの意図しない減少を検出したため同期を中断しました');
+    }
+    // Keep useful recovery points instead of rotating them away on additions/no-op syncs.
+    const changes=diff(local,data);
+    if(['links','prompts','thoughts'].some(k=>changes[k].deleted||changes[k].updated)) {
+      const previous=localStorage.getItem(BACKUP_KEY);
+      if(previous) {
+        try { localStorage.setItem('quick-links-sync-previous-good-v1',previous); } catch(_) { /* current backup remains mandatory */ }
+      }
+      localStorage.setItem(BACKUP_KEY,JSON.stringify({savedAt:now(),data:local}));
+    }
+  }
   function apply(data, etag) {
-    localStorage.setItem('quick-links-sync-last-good-v1', JSON.stringify({ savedAt:now(), data:payload() }));
     state.items = normalizeLinkItems(data.links || []);
     state.promptMemos = (data.prompts || []).map(x => ({ ...x }));
     const receivedThoughts=Array.isArray(data.thoughts) ? data.thoughts.map(thoughtItem) : localThoughts();
@@ -477,14 +566,14 @@
     meta.lastSyncedAt = now();
     meta.etag = etag || '';
     saveMeta();
-    rawSave();
+    rawSave(true);
     render();
   }
   function keepLocalChangesAfterRemoteWrite(remoteData, etag) {
     // 同期中にユーザーが編集した場合、古いスナップショットで端末側を上書きしない。
     // 共有側だけを新しい基準点にし、現在の端末状態を次の同期対象として残す。
     meta.base = clone(remoteData);
-    meta.tombstones = clone(remoteData.tombstones || { links:{}, prompts:{} });
+    meta.tombstones = mergeTombstones(meta.tombstones,remoteData.tombstones);
     meta.syncing = false;
     meta.lastError = '';
     meta.lastSyncedAt = now();
@@ -495,6 +584,7 @@
     scheduleAutoSync();
   }
   function applyUnlessLocallyChanged(data, etag, localSnapshot) {
+    refreshLocalLibrary();
     if (!same(payload(), localSnapshot)) {
       keepLocalChangesAfterRemoteWrite(data, etag);
       return true;
@@ -513,30 +603,40 @@
       thoughts:one(before?.thoughts || [],after?.thoughts || []) };
   }
 
-  async function syncNow(choices) {
+  async function syncUnlocked(choices) {
+    refreshLocalLibrary();
+    refreshMetaFromStorage();
     if (!meta.enabled) throw new Error('端末間同期が設定されていません');
     if (meta.syncing) throw syncError('同期はすでに実行中です。', 'SYNC_BUSY');
+    observe();
     meta.syncing = true;
     syncStartedAt = Date.now();
     meta.lastError = '';
-    saveMeta();
-    const local = payload();
     try {
+      saveMeta();
+      const local = payload();
       for (let attempt=0; attempt<3; attempt++) {
         const remote = await getRemote();
         if (!remote.exists) {
-          const w = await putRemote(local, '', true);
+          const recoveredResult=meta.base ? mergePayload(meta.base,local,null) : {merged:local,conflicts:[]};
+          if(recoveredResult.conflicts.length && (!choices || choices.signature!==JSON.stringify(recoveredResult.conflicts))) {
+            const e=Error('同期内容に競合があります');e.code='SYNC_CONFLICT';e.conflicts=recoveredResult.conflicts;throw e;
+          }
+          const recovered=recoveredResult.conflicts.length?resolveConflicts(recoveredResult.merged,recoveredResult.conflicts,choices):recoveredResult.merged;
+          protectBeforeWrite(local,recovered);
+          const w = await putRemote(recovered, '', true);
           if (w.conflict) continue;
-          const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, local), sharedToLocal:diff(local, local) };
-          const pendingLocalChanges = applyUnlessLocallyChanged(local, w.etag, local);
+          const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, recovered), sharedToLocal:diff(local, recovered) };
+          const pendingLocalChanges = applyUnlessLocallyChanged(recovered, w.etag, local);
           return { result, pendingLocalChanges };
         }
         const x = mergePayload(meta.base, local, remote.data);
-        if (x.conflicts.length && !choices) {
+        if (x.conflicts.length && (!choices || choices.signature!==JSON.stringify(x.conflicts))) {
           const e = new Error('同期内容に競合があります');
           e.code = 'SYNC_CONFLICT'; e.conflicts = x.conflicts; throw e;
         }
         const merged = x.conflicts.length ? resolveConflicts(x.merged, x.conflicts, choices) : x.merged;
+        protectBeforeWrite(local,merged);
         const w = await putRemote(merged, remote.etag, false);
         if (w.conflict) continue;
         const result = { localToShared:diff(remote.data, merged), sharedToLocal:diff(local, merged) };
@@ -546,17 +646,32 @@
       throw new Error('別端末と更新が重なりました。もう一度同期してください');
     } catch (e) {
       meta.lastError = e.message || '同期できませんでした';
-      saveMeta();
+      try {saveMeta();} catch(_) {renderSyncUi();}
       throw e;
     } finally {
       syncStartedAt = 0;
       if (meta.syncing) {
         meta.syncing = false;
-        saveMeta();
+        try {saveMeta();} catch(_) {renderSyncUi();}
       }
     }
   }
 
+  let syncQueued=false;
+  async function syncNow(choices) {
+    if(syncQueued || meta.syncing) throw syncError('同期はすでに実行中です。','SYNC_BUSY');
+    syncQueued=true;
+    try {
+      if(navigator.locks?.request) return await navigator.locks.request('quicklinks-vault-sync',()=>syncUnlocked(choices));
+      return await syncUnlocked(choices);
+    } finally {syncQueued=false;}
+  }
+  function refreshMetaFromStorage() {
+    if(meta.syncing) return;
+    const stored=loadMeta();
+    if(stored.vaultId!==meta.vaultId || stored.enabled!==meta.enabled) {meta=stored;return;}
+    meta={...stored, tombstones:mergeTombstones(stored.tombstones,meta.tombstones), dirty:stored.dirty||meta.dirty};
+  }
   function enableNew() {
     meta.enabled = true;
     meta.vaultId = rand(18);
@@ -589,6 +704,7 @@
     meta.secret = String(x.secret);
     meta.deviceId = rand(12);
     meta.base = null;
+    meta.tombstones={links:{},prompts:{},thoughts:{}};
     meta.observed = payload();
     meta.dirty = !!((state.items || []).length || (state.promptMemos || []).length);
     meta.lastError = '';
@@ -597,6 +713,7 @@
     return true;
   }
   function disconnect() {
+    if(meta.syncing || syncQueued) {abortActiveRequests();throw Error('同期中は連携解除できません。同期終了後に操作してください。');}
     meta = defaultMeta();
     meta.observed = payload();
     saveMeta();
@@ -612,6 +729,7 @@
 
   const rawSave = save;
   save = function(...args) {
+    if(!meta.syncing) refreshMetaFromStorage();
     const r = rawSave.apply(this, args);
     try {
       observe();
@@ -670,6 +788,14 @@
     }
     const c = document.getElementById('manageSync');
     if (!c) return;
+    const addBackupButton=()=>{
+      const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);
+      if(Array.isArray(meta.history)&&meta.history.length) {
+        const h=document.createElement('details');h.className='quick-sync-note';
+        h.innerHTML='<summary>最近の同期履歴（端末保存 '+state.items.length+'件）</summary>'+meta.history.slice(0,10).map(x=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(x.at))+' · '+esc(String(x.count))+'件</strong><div>この端末 → 共有：'+esc(resultText(x.result.localToShared))+'</div><div>共有 → この端末：'+esc(resultText(x.result.sharedToLocal))+'</div></div>').join('');
+        c.appendChild(h);
+      }
+    };
     if (!meta.enabled) {
       c.innerHTML = '<div class="quick-sync-head"><div><h2 class="settings-title">端末間同期</h2><p class="settings-lead">普段はこの端末に保存。同期を設定すると、変更後は自動で別端末へ反映します。</p></div><span class="quick-sync-badge">端末保存</span></div><button class="btn primary quick-sync-main" id="syncStartBtn">同期をはじめる</button><div class="quick-sync-note">ログイン不要。同期データは暗号化され、必要なら上の同期ボタンから今すぐ再同期できます。</div>';
       document.getElementById('syncStartBtn').addEventListener('click', async () => {
@@ -686,6 +812,7 @@
         }
         renderSyncUi();
       });
+      addBackupButton();
       return;
     }
     const status = meta.syncing ? '同期中…' : offline ? 'オフライン・端末には保存済み' : meta.lastError ? '同期できませんでした' : meta.dirty ? '未同期の変更あり' : '同期済み';
@@ -695,8 +822,9 @@
     document.getElementById('syncPairBtn').addEventListener('click', showPair);
     document.getElementById('syncDisconnectBtn').addEventListener('click', () => {
       if (!confirm('この端末の同期設定だけを解除しますか？\nリンクとプロンプトは端末に残ります。')) return;
-      disconnect(); toast('この端末の連携を解除しました'); renderSyncUi();
+      try {disconnect();toast('この端末の連携を解除しました');renderSyncUi();}catch(e){toast(e.message);}
     });
+    addBackupButton();
   }
   function showPair() {
     openSyncModal('別の端末を追加',
@@ -713,13 +841,20 @@
   function showConflicts(conflicts) {
     let html = '<p class="settings-lead">同じ項目が両方の端末で変更されています。残す内容を選んでください。</p><div class="quick-sync-conflicts">';
     conflicts.forEach((c,i) => {
+      if(c.type==='delete-edit') {
+        html+='<div class="quick-sync-conflict" data-i="'+i+'"><strong>削除と編集が競合：'+esc(c.edited.title)+'</strong>';
+        if(c.local) html+='<label><input type="radio" name="sc'+i+'" value="local" checked> この端末の編集を新しいリンクとして残す</label>';
+        if(c.remote) html+='<label><input type="radio" name="sc'+i+'" value="remote" '+(!c.local?'checked':'')+'> 共有側の編集を新しいリンクとして残す</label>';
+        html+='<label><input type="radio" name="sc'+i+'" value="delete"> 削除を確定する</label></div>';
+        return;
+      }
       const f = esc(c.path.split('.').pop());
       html += '<div class="quick-sync-conflict" data-i="' + i + '"><strong>' + f + '</strong><label><input type="radio" name="sc' + i + '" value="local" checked> この端末：' + esc(String(c.local ?? '')) + '</label><label><input type="radio" name="sc' + i + '" value="remote"> 共有側：' + esc(String(c.remote ?? '')) + '</label></div>';
     });
     html += '</div><button class="btn primary quick-sync-main" id="syncResolveBtn">選択して同期</button>';
     openSyncModal('同期する内容を確認', html);
     document.getElementById('syncResolveBtn').addEventListener('click', async () => {
-      const choices = {};
+      const choices = {signature:JSON.stringify(conflicts)};
       document.querySelectorAll('.quick-sync-conflict[data-i]').forEach(row => { choices[row.dataset.i] = row.querySelector('input:checked').value; });
       closeSyncModal(); await runSync(choices);
     });
@@ -738,6 +873,9 @@
     return p.join(' / ') || '変更なし';
   }
   function showResult(r, pendingLocalChanges) {
+    if(!meta.syncing) refreshMetaFromStorage();
+    meta.history=[{at:now(),count:state.items.length,result:r},...(Array.isArray(meta.history)?meta.history:[])].slice(0,10);
+    try {saveMeta();}catch(_){}
     let n = document.getElementById('syncResult');
     if (!n) { n=document.createElement('div'); n.id='syncResult'; n.className='quick-sync-result'; document.body.appendChild(n); }
     n.innerHTML = '<strong>✓ ' + (pendingLocalChanges ? '同期済み・続きも反映します' : '同期完了') + '</strong><span>この端末 → 共有　' + esc(resultText(r.localToShared)) + '</span><span>共有 → この端末　' + esc(resultText(r.sharedToLocal)) + '</span>' + (pendingLocalChanges ? '<span>同期中に行った変更は消さず、続けて同期します。</span>' : '');
@@ -765,6 +903,21 @@
     return true;
   }
 
+  function refreshExternal() {
+    try {
+      const changed=refreshLocalLibrary();
+      if(!meta.syncing) {refreshMetaFromStorage();observe();if(meta.enabled && meta.dirty) scheduleAutoSync();}
+      if(changed) render();
+    } catch(e) { console.warn('external refresh failed',e); }
+  }
+  window.addEventListener('storage',e=>{
+    if(e.key===STORAGE_KEY || e.key===META_KEY) {
+      // Meta events do not write meta again (avoids a cross-tab feedback loop).
+      if(e.key===META_KEY) {if(!meta.syncing) {refreshMetaFromStorage();renderSyncUi();} return;}
+      refreshExternal();
+    }
+  });
+  window.addEventListener('focus',refreshExternal);
   window.addEventListener('quicklinks-content-changed', scheduleAutoSync);
   window.addEventListener('quicklinks:thoughts-updated',()=>{
     observe();
@@ -806,5 +959,5 @@
   }
   renderSyncUi();
 
-  window.QuickLinksSync = { syncNow, pairUrl, getMeta:publicMeta, disconnect };
+  window.QuickLinksSync = { syncNow, pairUrl, getMeta:publicMeta, disconnect, recordDeletion };
 })();

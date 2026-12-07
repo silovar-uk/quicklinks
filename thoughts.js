@@ -175,7 +175,11 @@
   }
   function importNotes(imported,mode='merge') {
     if (!Array.isArray(imported)) return;
-    if (mode==='replace') notes=imported.map(x=>({...x}));
+    if (mode==='replace') {
+      const nextIds=new Set(imported.map(x=>x.id));
+      notes.filter(x=>!nextIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('thoughts',x.id));
+      notes=imported.map(x=>({...x}));
+    }
     else {
       const m=new Map(notes.map(n=>[n.id,n]));
       imported.forEach(n=>{
@@ -679,6 +683,7 @@ function renderLibrary({U,state,itemHtml}) {
     else if(action==='append')openEditor(id,true);
     else if(action==='toggle')update(id,n=>({...n,done:!n.done,updated:new Date().toISOString()}));
     else if(action==='delete' && confirm('この記録を削除しますか？')){
+      window.QuickLinksSync?.recordDeletion('thoughts',id);
       notes=notes.filter(n=>n.id!==id);persistNotes();refresh();
     }
   }

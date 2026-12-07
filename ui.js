@@ -227,7 +227,7 @@ function searchResultList() {
   const q = U.query.trim();
   const links = q ? searchLinks(q) : [];
   const prompts = q ? searchPrompts(q) : [];
-  return { links, prompts, combined: [...links.slice(0, 20).map(item => ({ kind: 'link', item })), ...prompts.slice(0, 20).map(item => ({ kind: 'prompt', item }))] };
+  return { links, prompts, combined: [...links.map(item => ({ kind: 'link', item })), ...prompts.slice(0, 20).map(item => ({ kind: 'prompt', item }))] };
 }
 function urlIntentHtml(url, { compact = false } = {}) {
   const dup = findDuplicate(url);
@@ -423,8 +423,7 @@ function renderLib() {
     sel.hidden = true;
     let i = 0, html = '';
     if (r.links.length) {
-      html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${r.links.slice(0, 20).map(l => itemHtml(l, q, i++)).join('')}</div>`;
-      if (r.links.length > 20) html += `<div class="group-more">ほか${r.links.length - 20}件</div>`;
+      html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${r.links.map(l => itemHtml(l, q, i++)).join('')}</div>`;
     }
     if (r.prompts.length) html += `<div class="group-head">プロンプト <span class="n">${r.prompts.length}件</span></div><div role="list">${r.prompts.slice(0, 20).map(p => rowHtml(p, q, i++)).join('')}</div>`;
     $('lib').innerHTML = html || `<div class="empty"><b>見つかりませんでした</b>別の言葉か、ひらがなで打ってみてください。</div>`;
@@ -436,7 +435,7 @@ function renderLib() {
   const name = U.drawer === 'ALL' ? 'ぜんぶ' : U.drawer === 'UNOPENED' ? 'まだ開いていない' : U.drawer === 'FAV' ? 'お気に入り' : U.drawer;
   const list = libList();
   $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
-  $('libCount').textContent = `${list.length}件`;
+  $('libCount').textContent = `${list.length}件 / 全${state.items.filter(x=>!x.archived).length}件`;
   const opts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
   sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
   if (!list.length) { $('lib').innerHTML = `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
@@ -510,6 +509,7 @@ function renderManage() {
     $('exportBtn').addEventListener('click', () => { exportData(); toast('JSONを書き出しました'); });
     $('runImportBtn').addEventListener('click', () => {
       const mode = $('importModeReplace').checked ? 'replace' : 'merge';
+      if(mode==='replace' && !confirm('置き換えで消える項目は連携端末にも削除が反映されます。続けますか？')) return;
       const text = $('importText').value.trim();
       if (!text) { toast('JSONを入力してください'); return; }
       try {
@@ -534,8 +534,8 @@ function renderManage() {
       if (r.removedLinks || r.removedPrompts) render();
     });
     $('resetAllBtn').addEventListener('click', () => {
-      if (!confirm('このブラウザ内のデータをすべて削除しますか？')) return;
-      resetAll();
+      if (!confirm('同期連携を解除し、このブラウザ内のデータを削除しますか？ 共有側のデータは残ります。')) return;
+      try {resetAll();} catch(e){toast(e.message);return;}
       render();
       toast('リセットしました');
     });
@@ -1343,6 +1343,7 @@ function savePrompt() {
 function deletePromptNow(id) {
   const p = find('prompt', id);
   if (!p || !confirm(`プロンプト「${p.title || '無題'}」を削除しますか？`)) return;
+  window.QuickLinksSync?.recordDeletion('prompts',id);
   state.promptMemos = state.promptMemos.filter(m => m.id !== id);
   state.promptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
   closeSheet($('promptSheet'));
@@ -1538,6 +1539,7 @@ function switchView(next) {
 
 /* ============ 描画のとりまとめ ============ */
 render = function () {
+  if(!['ALL','UNOPENED','FAV'].includes(U.drawer) && !state.projects.includes(U.drawer)) U.drawer='ALL';
   const focused = focusLocator(document.activeElement);
   $('desk').dataset.view = U.view;
   renderRail();
