@@ -89,6 +89,8 @@
   let meta = loadMeta();
   function saveMeta() {
     // 一時状態を永続化しない。Safari が通信途中でページを止めても次回起動で復旧できる。
+    const prior=JSON.parse(localStorage.getItem(META_KEY)||'null');
+    if(meta.enabled && prior?.vaultId===meta.vaultId) meta.tombstones=mergeTombstones(prior.tombstones,meta.tombstones);
     const stored = clone(meta);
     delete stored.syncing;
     localStorage.setItem(META_KEY, JSON.stringify(stored));
@@ -181,19 +183,18 @@
   }
   function ids(list) { return new Map((list || []).map(x => [String(x.id), x])); }
 
+  function recordDeletion(kind,id) {
+    if(!meta.enabled || !meta.tombstones[kind] || !id) return;
+    meta.tombstones[kind][id]=now();
+    meta.dirty=true;
+    saveMeta();
+    scheduleAutoSync();
+  }
   function observe() {
     if (!meta.enabled || meta.syncing) return;
     const next = payload();
     const prev = meta.observed || next;
-    const a = ids(prev.links), b = ids(next.links), c = ids(prev.prompts), d = ids(next.prompts),
-      e = ids(prev.thoughts), f = ids(next.thoughts);
-    const t = now();
-    a.forEach((_, id) => { if (!b.has(id)) meta.tombstones.links[id] = t; });
-    c.forEach((_, id) => { if (!d.has(id)) meta.tombstones.prompts[id] = t; });
-    e.forEach((_, id) => { if (!f.has(id)) meta.tombstones.thoughts[id] = t; });
-    b.forEach((_, id) => { if (!a.has(id) && meta.tombstones.links[id]) delete meta.tombstones.links[id]; });
-    d.forEach((_, id) => { if (!c.has(id) && meta.tombstones.prompts[id]) delete meta.tombstones.prompts[id]; });
-    f.forEach((_, id) => { if (!e.has(id) && meta.tombstones.thoughts[id]) delete meta.tombstones.thoughts[id]; });
+    // Absence is not deletion. Only explicit UI operations create tombstones.
     next.tombstones = clone(meta.tombstones);
     if (!same(prev, next)) meta.dirty = true;
     meta.observed = clone(next);
@@ -219,11 +220,9 @@
   function canonicalUrl(v) {
     try {
       const u = new URL(String(v || ''));
-      u.hash = '';
       u.hostname = u.hostname.toLowerCase();
-      if (u.pathname !== '/') u.pathname = u.pathname.replace(/\/+$/, '');
       return u.toString();
-    } catch (_) { return String(v || '').replace(/#.*$/, '').replace(/\/+$/, ''); }
+    } catch (_) { return String(v || ''); }
   }
   function bootstrap(local, remote) {
     const out = clone(local);
@@ -233,10 +232,15 @@
       const k = canonicalUrl(x.url), list = byUrl.get(k) || [];
       list.push(x); byUrl.set(k, list);
     });
+    const localCounts=new Map();
+    (out.links || []).forEach(x=>{const k=canonicalUrl(x.url);localCounts.set(k,(localCounts.get(k)||0)+1);});
+    const used=new Set((out.links || []).filter(x=>rid.has(x.id)).map(x=>x.id));
     out.links = (out.links || []).map(x => {
       if (rid.has(x.id)) return x;
       const m = byUrl.get(canonicalUrl(x.url)) || [];
-      return m.length === 1 ? { ...x, id: m[0].id } : x;
+      if(m.length!==1 || localCounts.get(canonicalUrl(x.url))!==1 || used.has(m[0].id)) return x;
+      used.add(m[0].id);
+      return {...x,id:m[0].id};
     });
     const rpid = new Set((remote.prompts || []).map(x => x.id));
     const exact = new Map();
@@ -261,8 +265,10 @@
     return out;
   }
   function mergeRecord(kind, base, local, remote, conflicts) {
-    if (!base && !local) return clone(remote);
-    if (!base && !remote) return clone(local);
+    // No tombstone: a missing replica is unknown, never an empty record.
+    if (!local && !remote) return clone(base);
+    if (!local) return clone(remote);
+    if (!remote) return clone(local);
     const id = local?.id || remote?.id || base?.id;
     const out = { id };
     const fields = kind === 'links'
@@ -458,8 +464,35 @@
     return { conflict:false, etag:r.headers.get('ETag') || '' };
   }
 
+  const BACKUP_KEY='quick-links-sync-last-good-v1';
+  function validateMerged(data) {
+    for(const kind of ['links','prompts','thoughts']) {
+      if(!Array.isArray(data[kind])) throw Error('同期データの形式が不正です');
+      const seen=new Set();
+      for(const x of data[kind]) {
+        if(!x || !x.id || seen.has(x.id) || (kind==='links' && (!x.title || !x.url))) throw Error('不正な同期データを検出したため中断しました');
+        seen.add(x.id);
+      }
+    }
+  }
+  function protectBeforeWrite(local,data) {
+    validateMerged(data);
+    const nextIds=ids(data.links);
+    // Only a tombstone or a verified one-to-one bootstrap alias can explain a missing ID.
+    for(const x of local.links) {
+      if(nextIds.has(x.id) || data.tombstones?.links?.[x.id]) continue;
+      const matches=data.links.filter(y=>canonicalUrl(x.url)===canonicalUrl(y.url));
+      if(matches.length!==1 || local.links.filter(y=>canonicalUrl(y.url)===canonicalUrl(x.url)).length!==1) throw Error('リンクの意図しない減少を検出したため同期を中断しました');
+    }
+    if(!same(local,data)) {
+      const previous=localStorage.getItem(BACKUP_KEY);
+      if(previous) {
+        try { localStorage.setItem('quick-links-sync-previous-good-v1',previous); } catch(_) { /* current backup remains mandatory */ }
+      }
+      localStorage.setItem(BACKUP_KEY,JSON.stringify({savedAt:now(),data:local}));
+    }
+  }
   function apply(data, etag) {
-    localStorage.setItem('quick-links-sync-last-good-v1', JSON.stringify({ savedAt:now(), data:payload() }));
     state.items = normalizeLinkItems(data.links || []);
     state.promptMemos = (data.prompts || []).map(x => ({ ...x }));
     const receivedThoughts=Array.isArray(data.thoughts) ? data.thoughts.map(thoughtItem) : localThoughts();
@@ -477,14 +510,14 @@
     meta.lastSyncedAt = now();
     meta.etag = etag || '';
     saveMeta();
-    rawSave();
+    rawSave(true);
     render();
   }
   function keepLocalChangesAfterRemoteWrite(remoteData, etag) {
     // 同期中にユーザーが編集した場合、古いスナップショットで端末側を上書きしない。
     // 共有側だけを新しい基準点にし、現在の端末状態を次の同期対象として残す。
     meta.base = clone(remoteData);
-    meta.tombstones = clone(remoteData.tombstones || { links:{}, prompts:{} });
+    meta.tombstones = mergeTombstones(meta.tombstones,remoteData.tombstones);
     meta.syncing = false;
     meta.lastError = '';
     meta.lastSyncedAt = now();
@@ -495,6 +528,7 @@
     scheduleAutoSync();
   }
   function applyUnlessLocallyChanged(data, etag, localSnapshot) {
+    refreshLocalLibrary();
     if (!same(payload(), localSnapshot)) {
       keepLocalChangesAfterRemoteWrite(data, etag);
       return true;
@@ -513,9 +547,12 @@
       thoughts:one(before?.thoughts || [],after?.thoughts || []) };
   }
 
-  async function syncNow(choices) {
+  async function syncUnlocked(choices) {
+    refreshLocalLibrary();
+    refreshMetaFromStorage();
     if (!meta.enabled) throw new Error('端末間同期が設定されていません');
     if (meta.syncing) throw syncError('同期はすでに実行中です。', 'SYNC_BUSY');
+    observe();
     meta.syncing = true;
     syncStartedAt = Date.now();
     meta.lastError = '';
@@ -525,6 +562,7 @@
       for (let attempt=0; attempt<3; attempt++) {
         const remote = await getRemote();
         if (!remote.exists) {
+          protectBeforeWrite(local,local);
           const w = await putRemote(local, '', true);
           if (w.conflict) continue;
           const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, local), sharedToLocal:diff(local, local) };
@@ -537,6 +575,7 @@
           e.code = 'SYNC_CONFLICT'; e.conflicts = x.conflicts; throw e;
         }
         const merged = x.conflicts.length ? resolveConflicts(x.merged, x.conflicts, choices) : x.merged;
+        protectBeforeWrite(local,merged);
         const w = await putRemote(merged, remote.etag, false);
         if (w.conflict) continue;
         const result = { localToShared:diff(remote.data, merged), sharedToLocal:diff(local, merged) };
@@ -557,6 +596,21 @@
     }
   }
 
+  let syncQueued=false;
+  async function syncNow(choices) {
+    if(syncQueued || meta.syncing) throw syncError('同期はすでに実行中です。','SYNC_BUSY');
+    syncQueued=true;
+    try {
+      if(navigator.locks?.request) return await navigator.locks.request('quicklinks-vault-sync',()=>syncUnlocked(choices));
+      return await syncUnlocked(choices);
+    } finally {syncQueued=false;}
+  }
+  function refreshMetaFromStorage() {
+    if(meta.syncing) return;
+    const stored=loadMeta();
+    if(stored.vaultId!==meta.vaultId || stored.enabled!==meta.enabled) {meta=stored;return;}
+    meta={...stored, tombstones:mergeTombstones(stored.tombstones,meta.tombstones), dirty:stored.dirty||meta.dirty};
+  }
   function enableNew() {
     meta.enabled = true;
     meta.vaultId = rand(18);
@@ -589,6 +643,7 @@
     meta.secret = String(x.secret);
     meta.deviceId = rand(12);
     meta.base = null;
+    meta.tombstones={links:{},prompts:{},thoughts:{}};
     meta.observed = payload();
     meta.dirty = !!((state.items || []).length || (state.promptMemos || []).length);
     meta.lastError = '';
@@ -612,6 +667,7 @@
 
   const rawSave = save;
   save = function(...args) {
+    if(!meta.syncing) refreshMetaFromStorage();
     const r = rawSave.apply(this, args);
     try {
       observe();
@@ -765,6 +821,21 @@
     return true;
   }
 
+  function refreshExternal() {
+    try {
+      const changed=refreshLocalLibrary();
+      if(!meta.syncing) {refreshMetaFromStorage();observe();if(meta.enabled && meta.dirty) scheduleAutoSync();}
+      if(changed) render();
+    } catch(e) { console.warn('external refresh failed',e); }
+  }
+  window.addEventListener('storage',e=>{
+    if(e.key===STORAGE_KEY || e.key===META_KEY) {
+      // Meta events do not write meta again (avoids a cross-tab feedback loop).
+      if(e.key===META_KEY) {if(!meta.syncing) {refreshMetaFromStorage();renderSyncUi();} return;}
+      refreshExternal();
+    }
+  });
+  window.addEventListener('focus',refreshExternal);
   window.addEventListener('quicklinks-content-changed', scheduleAutoSync);
   window.addEventListener('quicklinks:thoughts-updated',()=>{
     observe();
@@ -806,5 +877,5 @@
   }
   renderSyncUi();
 
-  window.QuickLinksSync = { syncNow, pairUrl, getMeta:publicMeta, disconnect };
+  window.QuickLinksSync = { syncNow, pairUrl, getMeta:publicMeta, disconnect, recordDeletion };
 })();
