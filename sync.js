@@ -278,6 +278,10 @@
     if (!local) return clone(remote);
     if (!remote) return clone(local);
     const id = local?.id || remote?.id || base?.id;
+    if(kind==='links' && !!pendingRecoveryKey(local.url)!==!!pendingRecoveryKey(remote.url)) {
+      const real=pendingRecoveryKey(local.url)?remote:local;
+      if(recoveryHttp(real.url))return clone(real);
+    }
     const out = { id };
     const fields = kind === 'links'
       ? ['title','url','projectName','note','favoriteType','favoriteExpiry']
@@ -424,7 +428,17 @@
     for(const x of entries) if(x&&typeof x==='object'&&x.kind&&Object.prototype.hasOwnProperty.call(x,'record')&&!out.some(y=>same(x,y))) out.push(clone(x));
     return out;
   }
+  // This is an internal record viewer, not a guessed original web address.
+  function pendingRecoveryUrl(key) {return 'https://silovar-uk.github.io/quicklinks/#recovery='+encodeURIComponent(key);}
+  function pendingRecoveryKey(url) {
+    try {
+      const u=new URL(String(url||''));
+      if(u.origin==='https://silovar-uk.github.io'&&u.pathname==='/quicklinks/'&&u.hash.startsWith('#recovery='))return decodeURIComponent(u.hash.slice(10));
+    }catch(_){}
+    return '';
+  }
   function recoveryHttp(v) {
+    if(pendingRecoveryKey(v))return '';
     try {const u=new URL(String(v||'').trim());return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch(_){return '';}
   }
   function recoveryText(v) {return String(v||'').normalize('NFKC').replace(/\s+/g,' ').trim();}
@@ -472,6 +486,15 @@
     const bm=ids(B.links),lm=ids(L.links),rm=ids(R.links);
     merged.links=merged.links.map(x=>repairLinkFields(x,[lm.get(x.id),rm.get(x.id),bm.get(x.id)],recovery)).filter(Boolean);
     const resolved=new Set(recoveryResolved);
+    // A normal link with the original ID or restored ID is proof of recovery,
+    // but only when it has an actual external URL, never the viewer URL.
+    const actual=new Map(merged.links.filter(x=>recoveryHttp(x.url)).map(x=>[String(x.id),x]));
+    for(const entry of recovery) {
+      if(entry.kind!=='links'||!entry.record?.id)continue;
+      const key=recoveryKey(entry), id=String(entry.record.id);
+      if(actual.has(id)||actual.has('restored-'+repairId('recovery',key)))resolved.add(key);
+    }
+    merged.recoveryResolved=uniq([...resolved]);
     merged.recovery=recovery.filter(x=>!resolved.has(recoveryKey(x)));
     merged.projects = uniq([...merged.projects, ...merged.links.map(x => x.projectName)]);
     merged.promptCategories = uniq([...merged.promptCategories, ...merged.prompts.map(x => x.categoryName)]);
@@ -627,7 +650,9 @@
     return [...map.entries()].map(([key,entries])=>({key,entries,entry:entries[0]}));
   }
   function recoverySources() {
-    const records=[...state.items,...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[]),...(readRecoveryJournal().sourceLinks||[])];
+    let raw=[];
+    try {const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');if(Array.isArray(saved.items))raw=saved.items;}catch(_){}
+    const records=[...state.items,...raw,...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[]),...(readRecoveryJournal().sourceLinks||[])];
     let cache={};
     try {const stored=JSON.parse(localStorage.getItem(METADATA_CACHE_KEY)||'{}');cache={...pageMetadataCache,...stored};}catch(_){}
     return {records,cache};
@@ -645,50 +670,88 @@
     const candidates=g.entries.map(x=>recoveryCandidate(x,sources.records,sources.cache)).filter(Boolean);
     return candidates.length&&new Set(candidates.map(x=>canonicalUrl(x.url))).size===1?candidates[0]:null;
   }
-  function restoreRecovery(groups,manual={}) {
-    if(meta.syncing||syncQueued){toast('同期終了後に復元してください');return;}
-    refreshLocalLibrary();refreshMetaFromStorage();
-    const j=readRecoveryJournal(),resolved=new Set(recoveryResolvedIds()),sources=recoverySources();
-    const added=[];let existing=0;
+  const RECOVERY_PROJECT='復元待ち（元URL未特定）';
+  function recoveryPendingItem(group,items) {
+    return items.find(x=>pendingRecoveryKey(x.url)===group.key);
+  }
+  function planRecovery(groups,items,sources,tombstones,manual={},allowPending=true) {
+    const added=[],updated=[],resolved=[];
+    let already=0,provisional=0,alreadyPending=0,unavailable=0;
+    const used=new Set(items.map(x=>x.id));
     for(const g of groups){
-      if(resolved.has(g.key)||g.entry.kind!=='links')continue;
+      if(g.entry.kind!=='links'){unavailable++;continue;}
       let candidate=groupCandidate(g,sources);
-      if(manual[g.key]){const url=recoveryHttp(manual[g.key]);if(!url)throw Error('http または https のURLを入力してください');candidate={...g.entry.record,url};}
-      if(!candidate)continue;
+      if(manual[g.key]){const url=recoveryHttp(manual[g.key]);if(!url)throw Error('元の http または https のURLを入力してください');candidate={...g.entry.record,url};}
       const original=g.entry.record||{},id=String(original.id||'');
       const restoredId='restored-'+repairId('recovery',g.key);
-      const already=[...state.items,...added].find(x=>(x.id===id||x.id===restoredId)&&canonicalUrl(x.url)===canonicalUrl(candidate.url));
-      if(already){existing++;resolved.add(g.key);continue;}
-      const title=String(candidate.title||original.title||original.description||'復元したリンク').trim().slice(0,180);
-      const next={...candidate,...original,id:id&&!state.items.some(x=>x.id===id)&&!meta.tombstones.links[id]?id:restoredId,url:candidate.url,title,projectName:candidate.projectName||original.projectName||'復元したリンク',description:original.description||candidate.description||'',updatedAt:now(),archived:false};
-      if([...state.items,...added].some(x=>x.id===next.id)||meta.tombstones.links[next.id])next.id=uid('link');
-      const item=normalizeLinkItems([next])[0];
-      if(!item)continue;
-      added.push(item);resolved.add(g.key);
+      const pending=recoveryPendingItem(g,items);
+      const known=items.find(x=>recoveryHttp(x.url)&&(x.id===id||x.id===restoredId)&&(!candidate||canonicalUrl(x.url)===canonicalUrl(candidate.url)));
+      if(known&&!pending){already++;resolved.push(g.key);continue;}
+      if(!candidate&&!allowPending){unavailable++;continue;}
+      if(!candidate&&pending){alreadyPending++;continue;}
+      const isPending=!candidate;
+      let nextId=pending?.id||((id&&!used.has(id)&&!tombstones[id])?id:restoredId);
+      if(!pending&&(used.has(nextId)||tombstones[nextId])){let n=1;const root=restoredId;while(used.has(nextId)||tombstones[nextId])nextId=root+'-'+(++n);}
+      used.add(nextId);
+      const actualTitle=String(candidate?.title||original.title||original.description||'内容不明の記録').trim().slice(0,180)||'内容不明の記録';
+      const next={...candidate,...original,id:nextId,url:isPending?pendingRecoveryUrl(g.key):candidate.url,title:isPending?'【元URL未特定】'+actualTitle:actualTitle,projectName:isPending?RECOVERY_PROJECT:(candidate.projectName||original.projectName||'復元したリンク'),description:original.description||candidate?.description||'',updatedAt:now(),archived:false};
+      if(pending)updated.push(next);else added.push(next);
+      if(isPending)provisional++;else resolved.push(g.key);
     }
-    // The journal is marked resolved only after links have been durably saved.
-    if(added.length){const priorItems=state.items.slice(),priorProjects=state.projects.slice();try{state.items.push(...added);state.projects=normalizeProjects(state.projects,state.items);save();}catch(e){state.items=priorItems;state.projects=priorProjects;throw e;}}
-    writeRecoveryJournal({...j,resolved:[...resolved]});
+    return {added,updated,resolved,already,provisional,alreadyPending,unavailable};
+  }
+  function restoreRecovery(groups,manual={},allowPending=true) {
+    if(meta.syncing||syncQueued){showRecoveryPanel({message:'同期中のため復元していません。同期終了後にもう一度押してください。'});return;}
+    refreshLocalLibrary();refreshMetaFromStorage();
+    const j=readRecoveryJournal(),resolved=new Set(recoveryResolvedIds()),sources=recoverySources();
+    // Re-read the inbox at click time; stale tabs must not repeat completed recovery.
+    const wanted=new Set(groups.map(g=>g.key));
+    const fresh=recoveryGroups().filter(g=>wanted.has(g.key));
+    const result=planRecovery(fresh,state.items,sources,meta.tombstones.links,manual,allowPending);
+    const full=result.resolved.length-result.already;
+    if(result.added.length||result.updated.length){
+      const priorItems=state.items.slice(),priorProjects=state.projects.slice();
+      const updates=new Map(result.updated.map(x=>[x.id,x]));
+      try {
+        state.items=normalizeLinkItems([...result.added,...state.items.map(x=>updates.get(x.id)||x)]);
+        state.projects=normalizeProjects(state.projects,state.items);
+        save();
+      }catch(e){state.items=priorItems;state.projects=priorProjects;throw e;}
+    }
+    result.resolved.forEach(k=>resolved.add(k));
+    if(result.resolved.length)writeRecoveryJournal({...j,resolved:[...resolved]});
     if(meta.enabled){observe();scheduleAutoSync();}
     render();
-    toast('復元 '+added.length+'件／保存済み '+existing+'件／要確認 '+recoveryGroups().length+'件');
-    showRecoveryPanel();
+    const summary={full,provisional:result.provisional,already:result.already,alreadyPending:result.alreadyPending,remaining:recoveryGroups().length};
+    toast('完全復帰 '+full+'件／仮復帰 '+result.provisional+'件／元URL未特定 '+summary.remaining+'件');
+    showRecoveryPanel(summary);
   }
-  function showRecoveryPanel() {
+  function showRecoveryPanel(result=null,focusKey='') {
     const groups=recoveryGroups(),sources=recoverySources();
-    const html='<p class="settings-lead">端末の保存データ・同期前バックアップ・ページ情報キャッシュから元URLを探します。一致が確認できない記録は残します。別端末のバックアップJSONも照合できます。</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll">一括復帰（'+groups.length+'件）</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元・バックアップJSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
-      const r=g.entry.record||{},candidate=groupCandidate(g,sources);
+    const pendingCount=groups.filter(g=>recoveryPendingItem(g,state.items)).length;
+    const summary=result?'<div class="quick-sync-conflict" role="status"><strong>'+esc(result.message||('完全復帰 '+result.full+'件・仮復帰 '+result.provisional+'件'))+'</strong>'+(result.message?'':'<div>復帰済み '+result.already+'件・仮復帰済み '+result.alreadyPending+'件</div><div>元URL未特定・要確認 '+result.remaining+'件</div>')+'</div>':'';
+    const html=summary+'<p class="settings-lead">元URLが見つかれば完全復帰します。見つからなくても、説明文・日時を「復元待ち（元URL未特定）」の引き出しに仮復帰します。仮復帰のリンクは元ページではなく、この確認画面を開きます。</p><p class="quick-sync-note">要確認 '+groups.length+'件（一覧に仮復帰済み '+pendingCount+'件）</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll">一括復帰（'+groups.length+'件）</button><button type="button" class="btn ghost" id="recoveryShowList">復元待ちのリンク一覧を開く</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元・バックアップJSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
+      const r=g.entry.record||{},candidate=groupCandidate(g,sources),pending=recoveryPendingItem(g,state.items);
       const title=String(r.title||r.description||'内容不明の記録').slice(0,180);
-      return '<div class="quick-sync-conflict"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(candidate?'元URL候補あり':'元URL未特定')+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">この記録を復元</button>':'')+'</div>';
+      const status=candidate?'元URL候補あり':pending?'仮復帰済み・元URL未特定':'元URL未特定・未復帰';
+      return '<div class="quick-sync-conflict" data-recovery-row="'+i+'"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(status)+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">元URLで完全復帰</button>':'')+'</div>';
     }).join('');
     openSyncModal('リンクの復元',html);
-    const run=(gs,manual)=>{try{restoreRecovery(gs,manual);}catch(e){toast(e.message||'復元できませんでした');}};
+    const run=(gs,manual,allowPending=true)=>{try{restoreRecovery(gs,manual,allowPending);}catch(e){showRecoveryPanel({message:e.message||'復元できませんでした'});}};
     document.getElementById('recoveryRestoreAll').onclick=()=>run(groups);
+    document.getElementById('recoveryShowList').onclick=()=>{closeSyncModal();U.view='links';U.drawer=state.projects.includes(RECOVERY_PROJECT)?RECOVERY_PROJECT:'ALL';U.kind='all';U.query='';document.getElementById('searchInput').value='';render();};
     document.getElementById('recoveryExport').onclick=()=>downloadRecovery(recoveryInbox());
     const file=document.getElementById('recoveryFile');
     document.getElementById('recoveryImport').onclick=()=>file.click();
-    file.onchange=async()=>{try{if(!file.files?.[0])return;addRecoveryFile(JSON.parse(await file.files[0].text()));run(recoveryGroups());}catch(e){toast(e.message||'JSONを読み込めませんでした');}};
-    document.querySelectorAll('[data-recover-one]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.recoverOne),input=document.querySelector('[data-recovery-url="'+i+'"]');run([groups[i]],{[groups[i].key]:input.value.trim()});});
+    file.onchange=async()=>{try{if(!file.files?.[0])return;addRecoveryFile(JSON.parse(await file.files[0].text()));run(recoveryGroups());}catch(e){showRecoveryPanel({message:e.message||'JSONを読み込めませんでした'});}};
+    document.querySelectorAll('[data-recover-one]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.recoverOne),input=document.querySelector('[data-recovery-url="'+i+'"]');if(!input.value.trim()&&!groupCandidate(groups[i],sources)){input.focus();return;}run([groups[i]],{[groups[i].key]:input.value.trim()},false);});
+    if(focusKey){const i=groups.findIndex(g=>g.key===focusKey);if(i>=0)document.querySelector('[data-recovery-row="'+i+'"]')?.scrollIntoView({block:'center'});}
+  }
+  function handleRecoveryHash(){
+    const key=pendingRecoveryKey(location.href);
+    if(!key)return;
+    history.replaceState(null,'',location.pathname+location.search);
+    showRecoveryPanel(null,key);
   }
   function backups() {
     const out=[];
@@ -999,7 +1062,7 @@
     const addBackupButton=()=>{
       const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);
       const recovery=recoveryGroups();
-      const b=document.createElement('button');b.type='button';b.className=recovery.length?'btn primary':'btn ghost';b.textContent='リンクを一括復帰（'+recovery.length+'件）';b.onclick=()=>{if(recovery.length){try{restoreRecovery(recovery);}catch(e){toast(e.message);}}else showRecoveryPanel();};c.appendChild(b);
+      const b=document.createElement('button');b.type='button';b.className=recovery.length?'btn primary':'btn ghost';b.textContent='リンクを一括復帰（'+recovery.length+'件）';b.onclick=()=>{if(recovery.length){try{restoreRecovery(recovery);}catch(e){showRecoveryPanel({message:e.message});}}else showRecoveryPanel();};c.appendChild(b);
       if(Array.isArray(meta.history)&&meta.history.length) {
         const h=document.createElement('details');h.className='quick-sync-note';
         h.innerHTML='<summary>最近の同期履歴（端末保存 '+state.items.length+'件）</summary>'+meta.history.slice(0,10).map(x=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(x.at))+' · '+esc(String(x.count))+'件</strong><div>この端末 → 共有：'+esc(resultText(x.result.localToShared))+'</div><div>共有 → この端末：'+esc(resultText(x.result.sharedToLocal))+'</div></div>').join('');
@@ -1169,6 +1232,8 @@
     toast(e.message || '連携リンクを読み取れませんでした');
   }
   renderSyncUi();
+  window.addEventListener('hashchange',handleRecoveryHash);
+  handleRecoveryHash();
 
   window.QuickLinksSync = { syncNow, pairUrl, getMeta:publicMeta, disconnect, recordDeletion };
 })();
