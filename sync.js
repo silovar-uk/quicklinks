@@ -58,6 +58,7 @@
       syncing: false,
       lastSyncedAt: '',
       lastError: '',
+      history: [],
       etag: '',
       tombstones: { links: {}, prompts: {}, thoughts: {} },
       base: null,
@@ -537,7 +538,9 @@
       const matches=data.links.filter(y=>canonicalUrl(x.url)===canonicalUrl(y.url));
       if(matches.length!==1 || local.links.filter(y=>canonicalUrl(y.url)===canonicalUrl(x.url)).length!==1) throw Error('リンクの意図しない減少を検出したため同期を中断しました');
     }
-    if(!same(local,data)) {
+    // Keep useful recovery points instead of rotating them away on additions/no-op syncs.
+    const changes=diff(local,data);
+    if(['links','prompts','thoughts'].some(k=>changes[k].deleted||changes[k].updated)) {
       const previous=localStorage.getItem(BACKUP_KEY);
       if(previous) {
         try { localStorage.setItem('quick-links-sync-previous-good-v1',previous); } catch(_) { /* current backup remains mandatory */ }
@@ -609,9 +612,9 @@
     meta.syncing = true;
     syncStartedAt = Date.now();
     meta.lastError = '';
-    saveMeta();
-    const local = payload();
     try {
+      saveMeta();
+      const local = payload();
       for (let attempt=0; attempt<3; attempt++) {
         const remote = await getRemote();
         if (!remote.exists) {
@@ -643,13 +646,13 @@
       throw new Error('別端末と更新が重なりました。もう一度同期してください');
     } catch (e) {
       meta.lastError = e.message || '同期できませんでした';
-      saveMeta();
+      try {saveMeta();} catch(_) {renderSyncUi();}
       throw e;
     } finally {
       syncStartedAt = 0;
       if (meta.syncing) {
         meta.syncing = false;
-        saveMeta();
+        try {saveMeta();} catch(_) {renderSyncUi();}
       }
     }
   }
@@ -785,7 +788,14 @@
     }
     const c = document.getElementById('manageSync');
     if (!c) return;
-    const addBackupButton=()=>{const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);};
+    const addBackupButton=()=>{
+      const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);
+      if(Array.isArray(meta.history)&&meta.history.length) {
+        const h=document.createElement('details');h.className='quick-sync-note';
+        h.innerHTML='<summary>最近の同期履歴（端末保存 '+state.items.length+'件）</summary>'+meta.history.slice(0,10).map(x=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(x.at))+' · '+esc(String(x.count))+'件</strong><div>この端末 → 共有：'+esc(resultText(x.result.localToShared))+'</div><div>共有 → この端末：'+esc(resultText(x.result.sharedToLocal))+'</div></div>').join('');
+        c.appendChild(h);
+      }
+    };
     if (!meta.enabled) {
       c.innerHTML = '<div class="quick-sync-head"><div><h2 class="settings-title">端末間同期</h2><p class="settings-lead">普段はこの端末に保存。同期を設定すると、変更後は自動で別端末へ反映します。</p></div><span class="quick-sync-badge">端末保存</span></div><button class="btn primary quick-sync-main" id="syncStartBtn">同期をはじめる</button><div class="quick-sync-note">ログイン不要。同期データは暗号化され、必要なら上の同期ボタンから今すぐ再同期できます。</div>';
       document.getElementById('syncStartBtn').addEventListener('click', async () => {
@@ -863,6 +873,9 @@
     return p.join(' / ') || '変更なし';
   }
   function showResult(r, pendingLocalChanges) {
+    if(!meta.syncing) refreshMetaFromStorage();
+    meta.history=[{at:now(),count:state.items.length,result:r},...(Array.isArray(meta.history)?meta.history:[])].slice(0,10);
+    try {saveMeta();}catch(_){}
     let n = document.getElementById('syncResult');
     if (!n) { n=document.createElement('div'); n.id='syncResult'; n.className='quick-sync-result'; document.body.appendChild(n); }
     n.innerHTML = '<strong>✓ ' + (pendingLocalChanges ? '同期済み・続きも反映します' : '同期完了') + '</strong><span>この端末 → 共有　' + esc(resultText(r.localToShared)) + '</span><span>共有 → この端末　' + esc(resultText(r.sharedToLocal)) + '</span>' + (pendingLocalChanges ? '<span>同期中に行った変更は消さず、続けて同期します。</span>' : '');
