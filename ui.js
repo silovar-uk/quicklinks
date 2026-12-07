@@ -535,7 +535,7 @@ function renderManage() {
     });
     $('resetAllBtn').addEventListener('click', () => {
       if (!confirm('同期連携を解除し、このブラウザ内のデータを削除しますか？ 共有側のデータは残ります。')) return;
-      resetAll();
+      try {resetAll();} catch(e){toast(e.message);return;}
       render();
       toast('リセットしました');
     });
