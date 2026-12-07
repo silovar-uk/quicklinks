@@ -679,6 +679,7 @@ function renderLibrary({U,state,itemHtml}) {
     else if(action==='append')openEditor(id,true);
     else if(action==='toggle')update(id,n=>({...n,done:!n.done,updated:new Date().toISOString()}));
     else if(action==='delete' && confirm('この記録を削除しますか？')){
+      window.QuickLinksSync?.recordDeletion('thoughts',id);
       notes=notes.filter(n=>n.id!==id);persistNotes();refresh();
     }
   }
