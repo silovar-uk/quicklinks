@@ -267,3 +267,53 @@ async function testRecoveryButton(name,browserType){
   }finally{await context.close();await browser.close();}
 }
 for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryButton(name,type);
+
+async function testRecoveryDuringSync(name,browserType){
+  const browser=await browserType.launch({headless:true});
+  const contexts=await Promise.all([browser.newContext({viewport:{width:390,height:844}}),browser.newContext()]);
+  let remoteBody=null, remoteEtag='"initial"',writes=0,hold=false,release;
+  const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,If-Match,If-None-Match','Access-Control-Expose-Headers':'ETag','Cache-Control':'no-store'};
+  const routeHandler=async route=>{
+    const req=route.request();
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(req.method()==='GET')return route.fulfill({status:remoteBody?200:404,headers:{...headers,'Content-Type':'application/json',ETag:remoteEtag},body:remoteBody||'not found'});
+    if(req.method()==='PUT'){
+      if(hold){hold=false;await new Promise(resolve=>{release=resolve;});}
+      remoteBody=req.postData();remoteEtag='"write-'+(++writes)+'"';
+      return route.fulfill({status:204,headers:{...headers,ETag:remoteEtag}});
+    }
+    return route.fulfill({status:405,headers});
+  };
+  try{
+    for(const c of contexts)await c.route(ENDPOINT+'/**',routeHandler);
+    const a=await contexts[0].newPage(),b=await contexts[1].newPage();
+    const records=Array.from({length:24},(_,i)=>({kind:'links',reason:'missing-url',record:{id:'sync-missing-'+i,description:'QA description '+i,addedAt:'2026-12-07T00:00:00Z'}}));
+    const initial=stateFixture(), seed=syncMeta({dirty:true});
+    await a.addInitScript(({initial,seed,records})=>{if(sessionStorage.getItem('qa-sync-recovery'))return;sessionStorage.setItem('qa-sync-recovery','1');localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(initial));localStorage.setItem('quick-links-sync-v1',JSON.stringify(seed));localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));},{initial,seed,records});
+    hold=true;
+    await a.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await a.waitForFunction(()=>window.QuickLinksSync.getMeta().syncing);
+    // A click while the first remote write is active must still persist all local records.
+    await a.evaluate(()=>{U.view='manage';render();});
+    await a.locator('#recoveryManageButton').click();
+    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items.length),25);
+    // The route may still be encrypting or getting the remote state.
+    for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,20));
+    assert.ok(release,'first PUT is waiting');
+    release();
+    await a.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return !m.syncing&&!m.dirty&&!m.lastError;},null,{timeout:12000});
+    assert.ok(writes>=2,'local recovery triggers a second write');
+    const second={...initial,items:[{...initial.items[0],id:'independent-device-link',url:'https://example.com/independent'}]};
+    await b.addInitScript(({second,seed})=>{localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(second));localStorage.setItem('quick-links-sync-v1',JSON.stringify({...seed,deviceId:'qa-other'}));},{second,seed});
+    await b.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    // Pairing bootstrap uses exact URLs; the independent device has a different URL.
+    await b.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return !m.syncing&&!m.dirty&&!m.lastError&&state.items.length===26;},null,{timeout:12000});
+    assert.equal(await b.evaluate(()=>state.items.filter(x=>x.url.includes('#recovery=')).length),24);
+    await a.reload({waitUntil:'domcontentloaded'});
+    await a.waitForFunction(()=>!!window.QuickLinksSync);
+    await a.evaluate(()=>window.QuickLinksSync.syncNow());
+    assert.equal(await a.evaluate(()=>state.items.length),26);
+    console.log(name+' recovery during sync + second device: PASS');
+  }finally{if(release)release();for(const c of contexts)await c.close();await browser.close();}
+}
+for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryDuringSync(name,type);
