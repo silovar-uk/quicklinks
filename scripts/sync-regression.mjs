@@ -224,3 +224,46 @@ for (const [name, browserType] of [['chromium', chromium], ['webkit', webkit]]) 
 }
 
 console.log(JSON.stringify({ syncRecovery: 'PASS', engines: ['chromium', 'webkit'] }, null, 2));
+
+async function testRecoveryButton(name,browserType){
+  const browser=await browserType.launch({headless:true});
+  const context=await browser.newContext({viewport:{width:390,height:844}});
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  const records=Array.from({length:24},(_,i)=>({kind:'links',reason:'missing-url',record:{id:'qa-missing-'+i,description:i===23?'':'Example recovered description '+i,addedAt:'2026-12-07T00:00:00Z'}}));
+  try {
+    await page.addInitScript(({state,records})=>{
+      if(sessionStorage.getItem('qa-recovery-seeded'))return;
+      sessionStorage.setItem('qa-recovery-seeded','yes');
+      localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(state));
+      localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));
+    },{state:stateFixture(),records});
+    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>{U.view='manage';render();});
+    await page.locator('#recoveryManageButton').click();
+    await page.locator('#syncModalBody [role=status]').waitFor();
+    assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/仮復帰 24件/);
+    const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items);
+    assert.equal((await stored()).length,25);
+    await page.locator('#recoveryRestoreAll').click();
+    assert.equal((await stored()).length,25);
+    await page.locator('#recoveryShowList').click();
+    assert.match(await page.locator('#libTitle').innerText(),/復元待ち/);
+    assert.match(await page.locator('#libCount').innerText(),/24件/);
+    await page.reload({waitUntil:'domcontentloaded'});
+    assert.equal((await stored()).length,25);
+    await page.evaluate(()=>{U.view='manage';render();});
+    await page.locator('#recoveryManageButton').click();
+    assert.match(await page.locator('#syncModalBody').innerText(),/仮復帰済み 24件/);
+    const initial=(await stored()).find(x=>x.id==='qa-missing-0');
+    await page.locator('[data-recovery-url="0"]').fill('https://example.com/restored');
+    await page.locator('[data-recover-one="0"]').click();
+    const final=await stored();
+    assert.equal(final.length,25);
+    assert.equal(final.find(x=>x.id===initial.id).url,'https://example.com/restored');
+    assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/完全復帰 1件/);
+    assert.deepEqual(errors,[]);
+    console.log(name+' one-click recovery: PASS (24, repeat, drawer, reload, upgrade)');
+  }finally{await context.close();await browser.close();}
+}
+for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryButton(name,type);
