@@ -703,8 +703,8 @@
     return {added,updated,resolved,already,provisional,alreadyPending,unavailable};
   }
   function restoreRecovery(groups,manual={},allowPending=true) {
-    if(meta.syncing||syncQueued){showRecoveryPanel({message:'同期中のため復元していません。同期終了後にもう一度押してください。'});return;}
-    refreshLocalLibrary();refreshMetaFromStorage();
+    // Recovery is a local edit. The in-flight snapshot guard preserves it and schedules follow-up sync.
+    refreshLocalLibrary();if(!meta.syncing)refreshMetaFromStorage();
     const j=readRecoveryJournal(),resolved=new Set(recoveryResolvedIds()),sources=recoverySources();
     // Re-read the inbox at click time; stale tabs must not repeat completed recovery.
     const wanted=new Set(groups.map(g=>g.key));
@@ -722,7 +722,7 @@
     }
     result.resolved.forEach(k=>resolved.add(k));
     if(result.resolved.length)writeRecoveryJournal({...j,resolved:[...resolved]});
-    if(meta.enabled){observe();scheduleAutoSync();}
+    if(meta.enabled){observe();if(!meta.syncing)scheduleAutoSync();}
     render();
     const summary={full,provisional:result.provisional,already:result.already,alreadyPending:result.alreadyPending,remaining:recoveryGroups().length,at:now()};
     try{writeRecoveryJournal({...readRecoveryJournal(),lastResult:summary});}catch(_){}
@@ -738,7 +738,8 @@
       const r=g.entry.record||{},candidate=groupCandidate(g,sources),pending=recoveryPendingItem(g,state.items);
       const title=String(r.title||r.description||'内容不明の記録').slice(0,180);
       const status=candidate?'元URL候補あり':pending?'仮復帰済み・元URL未特定':'元URL未特定・未復帰';
-      return '<div class="quick-sync-conflict" data-recovery-row="'+i+'"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(status)+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">元URLで完全復帰</button>':'')+'</div>';
+      const hints=uniq((String(r.description||'').match(/https?:\/\/[^\s<>"']+/g)||[]).map(x=>recoveryHttp(x.replace(/[、。！？，．）】」』]+$/,''))).filter(Boolean));
+      return '<div class="quick-sync-conflict" data-recovery-row="'+i+'"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(status)+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(!candidate&&hints.length?'<div class="quick-sync-note">説明文に含まれるURL（元URLとは限りません）</div>'+hints.map(url=>'<a class="quick-sync-note" target="_blank" rel="noopener noreferrer" style="overflow-wrap:anywhere" href="'+esc(url)+'">'+esc(url)+'</a>').join('<div></div>'):'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">元URLで完全復帰</button>':'')+'</div>';
     }).join('');
     openSyncModal('リンクの復元',html);
     const run=(gs,manual,allowPending=true)=>{try{restoreRecovery(gs,manual,allowPending);}catch(e){showRecoveryPanel({message:e.message||'復元できませんでした'});}};
