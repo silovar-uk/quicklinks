@@ -179,7 +179,8 @@
       projects: uniq([...(state.projects || []), ...links.map(x => x.projectName)]),
       promptCategories: uniq([...(state.promptCategories || []), ...prompts.map(x => x.categoryName)]),
       projectColors: clone(state.projectColors || {}),
-      tombstones: clone(meta.tombstones)
+      tombstones: clone(meta.tombstones),
+      recovery: clone(meta.base?.recovery || [])
     };
   }
   function ids(list) { return new Map((list || []).map(x => [String(x.id), x])); }
@@ -276,7 +277,17 @@
     const fields = kind === 'links'
       ? ['title','url','projectName','note','favoriteType','favoriteExpiry']
       : kind === 'thoughts' ? ['body','done','snooze','task'] : ['title','categoryName','body'];
-    fields.forEach(f => { out[f] = mergeField(base?.[f], local?.[f], remote?.[f], kind + '.' + id + '.' + f, conflicts); });
+    fields.forEach(f => {
+      if(kind==='links' && (f==='title'||f==='url')) {
+        const valid=v=>typeof v==='string'&&v.trim();
+        // A missing required field is not an edit. Prefer valid data from any replica.
+        if(!valid(local?.[f]) || !valid(remote?.[f])) {
+          out[f]=[local?.[f],remote?.[f],base?.[f]].find(valid);
+          return;
+        }
+      }
+      out[f] = mergeField(base?.[f], local?.[f], remote?.[f], kind + '.' + id + '.' + f, conflicts);
+    });
     if (kind === 'links') {
       // ページ説明は機械取得データなので競合ダイアログに出さず、取得時刻が新しい側を採用する。
       const candidates = [local, remote, base]
@@ -342,10 +353,69 @@
     });
     return out.sort((a,b) => a.id.localeCompare(b.id));
   }
+  // Repair legacy records before indexing. Never collapse unrelated records on an empty ID.
+  function repairId(kind,record) {
+    const value=JSON.stringify(stable(record));
+    let a=2166136261,b=5381;
+    for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}
+    return 'legacy-'+kind+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+value.length;
+  }
+  function addRecovery(recovery,kind,record,reason) {
+    const entry={kind,reason,record:clone(record)};
+    if(!recovery.some(x=>same(x,entry))) recovery.push(entry);
+  }
+  function repairReplica(data,recovery) {
+    if(!data) return data;
+    const out={...data};
+    for(const kind of ['links','prompts','thoughts']){
+      if(data[kind]!=null && !Array.isArray(data[kind])) {
+        addRecovery(recovery,kind,data[kind],'invalid-collection');
+        out[kind]=[];continue;
+      }
+      if(!Array.isArray(data[kind])) continue;
+      const records=[],seen=new Map(),reserved=new Set(data[kind].filter(x=>x&&typeof x==='object'&&x.id).map(x=>String(x.id)));
+      for(const original of data[kind]){
+        if(!original||typeof original!=='object'||Array.isArray(original)){
+          addRecovery(recovery,kind,original,'invalid-record');continue;
+        }
+        let x={...original,id:String(original.id||'').trim()};
+        if(!x.id || seen.has(x.id)){
+          if(x.id && same(seen.get(x.id),x)) continue;
+          addRecovery(recovery,kind,original,x.id?'duplicate-id':'missing-id');
+          const root=repairId(kind,original);
+          x.id=root;
+          let n=1;
+          while(reserved.has(x.id)||seen.has(x.id)){
+            if(same(seen.get(x.id),x)) break;
+            x.id=root+'-'+(++n);
+          }
+          if(same(seen.get(x.id),x)) continue;
+        }
+        seen.set(x.id,x);records.push(x);
+      }
+      out[kind]=records;
+    }
+    return out;
+  }
+  function repairLinkFields(record, replicas, recovery) {
+    const candidates=replicas.filter(Boolean);
+    const text=v=>typeof v==='string' && v.trim() ? v : '';
+    const out={...record};
+    if(!text(out.title)) out.title=candidates.map(x=>text(x.title)).find(Boolean)||'無題';
+    if(!text(out.url)) out.url=candidates.map(x=>text(x.url)).find(Boolean)||'';
+    if(!text(out.url)){
+      // Keep the actual incomplete record in the encrypted recovery area, not a fake URL.
+      for(const x of candidates.length?candidates:[record]) addRecovery(recovery,'links',x,'missing-url');
+      return null;
+    }
+    return out;
+  }
   function mergePayload(base, local, remote) {
     const empty = { links:[], prompts:[], thoughts:[], projects:[], promptCategories:[], projectColors:{}, tombstones:{links:{},prompts:{},thoughts:{}} };
-    const B = base || empty, R = remote || empty;
-    let L = local || empty;
+    const recovery=[];
+    for(const data of [base,local,remote]) for(const x of Array.isArray(data?.recovery)?data.recovery:[]) if(!recovery.some(y=>same(x,y))) recovery.push(clone(x));
+    const B = repairReplica(base,recovery) || empty, R = repairReplica(remote,recovery) || empty;
+    let L = repairReplica(local,recovery) || empty;
     if (!base && local && remote) L = bootstrap(L, R);
     const conflicts = [];
     const tomb = mergeTombstones(L.tombstones, R.tombstones);
@@ -359,8 +429,11 @@
       projects: mergeSets(B.projects, L.projects, R.projects),
       promptCategories: mergeSets(B.promptCategories, L.promptCategories, R.promptCategories),
       projectColors: { ...(R.projectColors || {}), ...(L.projectColors || {}) },
-      tombstones: tomb
+      tombstones: tomb,
+      recovery
     };
+    const bm=ids(B.links),lm=ids(L.links),rm=ids(R.links);
+    merged.links=merged.links.map(x=>repairLinkFields(x,[lm.get(x.id),rm.get(x.id),bm.get(x.id)],recovery)).filter(Boolean);
     merged.projects = uniq([...merged.projects, ...merged.links.map(x => x.projectName)]);
     merged.promptCategories = uniq([...merged.promptCategories, ...merged.prompts.map(x => x.categoryName)]);
     return { merged, conflicts };
@@ -372,9 +445,8 @@
       if(c.type==='delete-edit') {
         if(choices?.[i]!=='delete') {
           const chosen=choices?.[i]==='remote' ? c.remote : choices?.[i]==='local' ? c.local : c.edited;
-          const item={...clone(chosen||c.edited),id:uid('link'),updatedAt:now()};
-          out.links.push(item);
-          out.projects=uniq([...out.projects,item.projectName]);
+          const item=repairLinkFields({...clone(chosen||c.edited),id:uid('link'),updatedAt:now()},[chosen,c.edited],out.recovery||(out.recovery=[]));
+          if(item){out.links.push(item);out.projects=uniq([...out.projects,item.projectName]);}
         }
         return;
       }
@@ -498,9 +570,13 @@
   }
   function downloadBackup(b) {
     const data=b.data;
-    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]}};
+    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]},recovery:data.recovery||[]};
     const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='quick_links_sync_backup_'+String(b.savedAt||'').replace(/[^0-9]/g,'')+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
+  function downloadRecovery(recovery) {
+    const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:'quick-links-recovery-v1',exportedAt:now(),records:recovery},null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='quick_links_recovery.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
   }
   function showBackups() {
     const list=backups();
@@ -521,10 +597,12 @@
   }
   function validateMerged(data) {
     for(const kind of ['links','prompts','thoughts']) {
-      if(!Array.isArray(data[kind])) throw Error('同期データの形式が不正です');
+      if(!Array.isArray(data[kind])) throw Error('同期データの形式が不正です：'+kind);
       const seen=new Set();
       for(const x of data[kind]) {
-        if(!x || !x.id || seen.has(x.id) || (kind==='links' && (!x.title || !x.url))) throw Error('不正な同期データを検出したため中断しました');
+        const label={links:'リンク',prompts:'プロンプト',thoughts:'思ったこと'}[kind];
+        const reason=!x||!x.id?'IDなし':seen.has(x.id)?'ID重複':kind==='links'&&(!x.title||!x.url)?'タイトルまたはURLなし':'';
+        if(reason) throw Error(label+'の同期を中断しました（'+reason+'）。端末のデータは保持しています。');
         seen.add(x.id);
       }
     }
@@ -535,12 +613,13 @@
     // Only a tombstone or a verified one-to-one bootstrap alias can explain a missing ID.
     for(const x of local.links) {
       if(nextIds.has(x.id) || data.tombstones?.links?.[x.id]) continue;
+      if(data.recovery?.some(y=>y.kind==='links'&&same(y.record,x))) continue;
       const matches=data.links.filter(y=>canonicalUrl(x.url)===canonicalUrl(y.url));
       if(matches.length!==1 || local.links.filter(y=>canonicalUrl(y.url)===canonicalUrl(x.url)).length!==1) throw Error('リンクの意図しない減少を検出したため同期を中断しました');
     }
     // Keep useful recovery points instead of rotating them away on additions/no-op syncs.
     const changes=diff(local,data);
-    if(['links','prompts','thoughts'].some(k=>changes[k].deleted||changes[k].updated)) {
+    if(['links','prompts','thoughts'].some(k=>changes[k].deleted||changes[k].updated) || !same(local.recovery||[],data.recovery||[])) {
       const previous=localStorage.getItem(BACKUP_KEY);
       if(previous) {
         try { localStorage.setItem('quick-links-sync-previous-good-v1',previous); } catch(_) { /* current backup remains mandatory */ }
@@ -618,7 +697,7 @@
       for (let attempt=0; attempt<3; attempt++) {
         const remote = await getRemote();
         if (!remote.exists) {
-          const recoveredResult=meta.base ? mergePayload(meta.base,local,null) : {merged:local,conflicts:[]};
+          const recoveredResult=mergePayload(meta.base,local,null);
           if(recoveredResult.conflicts.length && (!choices || choices.signature!==JSON.stringify(recoveredResult.conflicts))) {
             const e=Error('同期内容に競合があります');e.code='SYNC_CONFLICT';e.conflicts=recoveredResult.conflicts;throw e;
           }
@@ -790,6 +869,8 @@
     if (!c) return;
     const addBackupButton=()=>{
       const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);
+      const recovery=meta.base?.recovery||[];
+      if(recovery.length){const b=document.createElement('button');b.type='button';b.className='btn ghost';b.textContent='旧形式・要確認データ（'+recovery.length+'件）を書き出す';b.onclick=()=>downloadRecovery(recovery);c.appendChild(b);}
       if(Array.isArray(meta.history)&&meta.history.length) {
         const h=document.createElement('details');h.className='quick-sync-note';
         h.innerHTML='<summary>最近の同期履歴（端末保存 '+state.items.length+'件）</summary>'+meta.history.slice(0,10).map(x=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(x.at))+' · '+esc(String(x.count))+'件</strong><div>この端末 → 共有：'+esc(resultText(x.result.localToShared))+'</div><div>共有 → この端末：'+esc(resultText(x.result.sharedToLocal))+'</div></div>').join('');
