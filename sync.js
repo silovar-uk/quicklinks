@@ -89,7 +89,7 @@
   let meta = loadMeta();
   function saveMeta() {
     // 一時状態を永続化しない。Safari が通信途中でページを止めても次回起動で復旧できる。
-    const prior=JSON.parse(localStorage.getItem(META_KEY)||'null');
+    let prior=null;try{prior=JSON.parse(localStorage.getItem(META_KEY)||'null');}catch(_){}
     if(meta.enabled && prior?.vaultId===meta.vaultId) meta.tombstones=mergeTombstones(prior.tombstones,meta.tombstones);
     const stored = clone(meta);
     delete stored.syncing;
@@ -184,6 +184,7 @@
   function ids(list) { return new Map((list || []).map(x => [String(x.id), x])); }
 
   function recordDeletion(kind,id) {
+    if(!meta.syncing) refreshMetaFromStorage();
     if(!meta.enabled || !meta.tombstones[kind] || !id) return;
     meta.tombstones[kind][id]=now();
     meta.dirty=true;
@@ -322,7 +323,19 @@
   function mergeCollection(kind, base, local, remote, tomb, conflicts) {
     const B = ids(base), L = ids(local), R = ids(remote), out = [];
     new Set([...B.keys(), ...L.keys(), ...R.keys(), ...Object.keys(tomb || {})]).forEach(id => {
-      if (tomb?.[id]) return;
+      if (tomb?.[id]) {
+        // A deliberate edit and a deletion are competing user intentions.
+        // Only content changes count, not background metadata or click counters.
+        if(kind==='links' && B.has(id)) {
+          const b=B.get(id),l=L.get(id),r=R.get(id);
+          const changed=x=>x && ['title','url','note','projectName','favoriteType','favoriteExpiry'].some(k=>!same(x[k],b[k]));
+          if(changed(l)||changed(r)) {
+            const edited=changed(l)?l:r;
+            conflicts.push({path:'links.'+id+'.delete',type:'delete-edit',edited:clone(edited),local:changed(l)?clone(l):null,remote:changed(r)?clone(r):null});
+          }
+        }
+        return;
+      }
       const x = mergeRecord(kind, B.get(id), L.get(id), R.get(id), conflicts);
       if (x) out.push(x);
     });
@@ -355,9 +368,19 @@
     const out = clone(merged);
     conflicts.forEach((c, i) => {
       const parts = c.path.split('.'), kind = parts[0], id = parts[1], field = parts[2];
+      if(c.type==='delete-edit') {
+        if(choices?.[i]!=='delete') {
+          const chosen=choices?.[i]==='remote' ? c.remote : choices?.[i]==='local' ? c.local : c.edited;
+          const item={...clone(chosen||c.edited),id:uid('link'),updatedAt:now()};
+          out.links.push(item);
+          out.projects=uniq([...out.projects,item.projectName]);
+        }
+        return;
+      }
       const item = (out[kind] || []).find(x => x.id === id);
       if (item) item[field] = clone((choices?.[i] || 'local') === 'remote' ? c.remote : c.local);
     });
+    out.links.sort((a,b)=>a.id.localeCompare(b.id));
     return out;
   }
 
@@ -465,6 +488,36 @@
   }
 
   const BACKUP_KEY='quick-links-sync-last-good-v1';
+  function backups() {
+    const out=[];
+    for(const key of [BACKUP_KEY,'quick-links-sync-previous-good-v1']) {
+      try {const x=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(x?.data?.links))out.push(x);}catch(_){}
+    }
+    return out;
+  }
+  function downloadBackup(b) {
+    const data=b.data;
+    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]}};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='quick_links_sync_backup_'+String(b.savedAt||'').replace(/[^0-9]/g,'')+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
+  function showBackups() {
+    const list=backups();
+    openSyncModal('同期前のバックアップ',list.length?'<p class="settings-lead">端末内の履歴です。現在のデータは上書きしません。まずJSONを保存してください。</p>'+list.map((b,i)=>'<div class="quick-sync-conflict"><strong>'+esc(fmt(b.savedAt))+' · リンク'+b.data.links.length+'件</strong><button class="btn ghost" type="button" data-backup="'+i+'">JSONを書き出す</button><button class="btn ghost" type="button" data-restore="'+i+'">不足リンクだけ復元</button></div>').join(''):'<p class="settings-lead">この端末に同期前バックアップはありません。</p>');
+    document.querySelectorAll('[data-backup]').forEach(el=>el.onclick=()=>downloadBackup(list[Number(el.dataset.backup)]));
+    document.querySelectorAll('[data-restore]').forEach(el=>el.onclick=()=>{
+      if(meta.syncing||syncQueued){toast('同期終了後に復元してください');return;}
+      refreshLocalLibrary();
+      const b=list[Number(el.dataset.restore)], current=new Set(state.items.map(x=>canonicalUrl(x.url)));
+      const missing=normalizeLinkItems(b.data.links).filter(x=>!current.has(canonicalUrl(x.url)));
+      if(!missing.length){toast('不足リンクはありません');return;}
+      if(!confirm(missing.length+'件を新しいリンクとして復元しますか？ 意図して削除したリンクも含まれる場合があります。'))return;
+      // New IDs avoid the old deletion tombstones. Never replace current records.
+      state.items.push(...missing.map(x=>({...x,id:uid('link'),updatedAt:now()})));
+      state.projects=normalizeProjects(state.projects,state.items);
+      save();render();closeSyncModal();toast(missing.length+'件を復元しました');
+    });
+  }
   function validateMerged(data) {
     for(const kind of ['links','prompts','thoughts']) {
       if(!Array.isArray(data[kind])) throw Error('同期データの形式が不正です');
@@ -562,15 +615,20 @@
       for (let attempt=0; attempt<3; attempt++) {
         const remote = await getRemote();
         if (!remote.exists) {
-          protectBeforeWrite(local,local);
-          const w = await putRemote(local, '', true);
+          const recoveredResult=meta.base ? mergePayload(meta.base,local,null) : {merged:local,conflicts:[]};
+          if(recoveredResult.conflicts.length && (!choices || choices.signature!==JSON.stringify(recoveredResult.conflicts))) {
+            const e=Error('同期内容に競合があります');e.code='SYNC_CONFLICT';e.conflicts=recoveredResult.conflicts;throw e;
+          }
+          const recovered=recoveredResult.conflicts.length?resolveConflicts(recoveredResult.merged,recoveredResult.conflicts,choices):recoveredResult.merged;
+          protectBeforeWrite(local,recovered);
+          const w = await putRemote(recovered, '', true);
           if (w.conflict) continue;
-          const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, local), sharedToLocal:diff(local, local) };
-          const pendingLocalChanges = applyUnlessLocallyChanged(local, w.etag, local);
+          const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, recovered), sharedToLocal:diff(local, recovered) };
+          const pendingLocalChanges = applyUnlessLocallyChanged(recovered, w.etag, local);
           return { result, pendingLocalChanges };
         }
         const x = mergePayload(meta.base, local, remote.data);
-        if (x.conflicts.length && !choices) {
+        if (x.conflicts.length && (!choices || choices.signature!==JSON.stringify(x.conflicts))) {
           const e = new Error('同期内容に競合があります');
           e.code = 'SYNC_CONFLICT'; e.conflicts = x.conflicts; throw e;
         }
@@ -652,6 +710,7 @@
     return true;
   }
   function disconnect() {
+    if(meta.syncing || syncQueued) {abortActiveRequests();throw Error('同期中は連携解除できません。同期終了後に操作してください。');}
     meta = defaultMeta();
     meta.observed = payload();
     saveMeta();
@@ -726,6 +785,7 @@
     }
     const c = document.getElementById('manageSync');
     if (!c) return;
+    const addBackupButton=()=>{const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='同期前バックアップ・復元';button.onclick=showBackups;c.appendChild(button);};
     if (!meta.enabled) {
       c.innerHTML = '<div class="quick-sync-head"><div><h2 class="settings-title">端末間同期</h2><p class="settings-lead">普段はこの端末に保存。同期を設定すると、変更後は自動で別端末へ反映します。</p></div><span class="quick-sync-badge">端末保存</span></div><button class="btn primary quick-sync-main" id="syncStartBtn">同期をはじめる</button><div class="quick-sync-note">ログイン不要。同期データは暗号化され、必要なら上の同期ボタンから今すぐ再同期できます。</div>';
       document.getElementById('syncStartBtn').addEventListener('click', async () => {
@@ -742,6 +802,7 @@
         }
         renderSyncUi();
       });
+      addBackupButton();
       return;
     }
     const status = meta.syncing ? '同期中…' : offline ? 'オフライン・端末には保存済み' : meta.lastError ? '同期できませんでした' : meta.dirty ? '未同期の変更あり' : '同期済み';
@@ -751,8 +812,9 @@
     document.getElementById('syncPairBtn').addEventListener('click', showPair);
     document.getElementById('syncDisconnectBtn').addEventListener('click', () => {
       if (!confirm('この端末の同期設定だけを解除しますか？\nリンクとプロンプトは端末に残ります。')) return;
-      disconnect(); toast('この端末の連携を解除しました'); renderSyncUi();
+      try {disconnect();toast('この端末の連携を解除しました');renderSyncUi();}catch(e){toast(e.message);}
     });
+    addBackupButton();
   }
   function showPair() {
     openSyncModal('別の端末を追加',
@@ -769,13 +831,20 @@
   function showConflicts(conflicts) {
     let html = '<p class="settings-lead">同じ項目が両方の端末で変更されています。残す内容を選んでください。</p><div class="quick-sync-conflicts">';
     conflicts.forEach((c,i) => {
+      if(c.type==='delete-edit') {
+        html+='<div class="quick-sync-conflict" data-i="'+i+'"><strong>削除と編集が競合：'+esc(c.edited.title)+'</strong>';
+        if(c.local) html+='<label><input type="radio" name="sc'+i+'" value="local" checked> この端末の編集を新しいリンクとして残す</label>';
+        if(c.remote) html+='<label><input type="radio" name="sc'+i+'" value="remote" '+(!c.local?'checked':'')+'> 共有側の編集を新しいリンクとして残す</label>';
+        html+='<label><input type="radio" name="sc'+i+'" value="delete"> 削除を確定する</label></div>';
+        return;
+      }
       const f = esc(c.path.split('.').pop());
       html += '<div class="quick-sync-conflict" data-i="' + i + '"><strong>' + f + '</strong><label><input type="radio" name="sc' + i + '" value="local" checked> この端末：' + esc(String(c.local ?? '')) + '</label><label><input type="radio" name="sc' + i + '" value="remote"> 共有側：' + esc(String(c.remote ?? '')) + '</label></div>';
     });
     html += '</div><button class="btn primary quick-sync-main" id="syncResolveBtn">選択して同期</button>';
     openSyncModal('同期する内容を確認', html);
     document.getElementById('syncResolveBtn').addEventListener('click', async () => {
-      const choices = {};
+      const choices = {signature:JSON.stringify(conflicts)};
       document.querySelectorAll('.quick-sync-conflict[data-i]').forEach(row => { choices[row.dataset.i] = row.querySelector('input:checked').value; });
       closeSyncModal(); await runSync(choices);
     });
