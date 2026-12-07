@@ -627,16 +627,19 @@
     return [...map.entries()].map(([key,entries])=>({key,entries,entry:entries[0]}));
   }
   function recoverySources() {
-    const records=[...state.items,...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[])];
+    const records=[...state.items,...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[]),...(readRecoveryJournal().sourceLinks||[])];
     let cache={};
     try {const stored=JSON.parse(localStorage.getItem(METADATA_CACHE_KEY)||'{}');cache={...pageMetadataCache,...stored};}catch(_){}
     return {records,cache};
   }
   function addRecoveryFile(raw) {
     const incoming=raw?.schemaVersion==='quick-links-recovery-v1' ? raw.records : raw?.recovery;
-    if(!Array.isArray(incoming))throw Error('復元用JSONを選択してください');
+    const links=raw?.quickLinks?.items||raw?.links||raw?.items;
+    if(!Array.isArray(incoming)&&!Array.isArray(links))throw Error('復元用またはバックアップJSONを選択してください');
     const j=readRecoveryJournal();
-    writeRecoveryJournal({...j,records:uniqueRecovery([...(j.records||[]),...incoming])});
+    const sourceLinks=[...(j.sourceLinks||[])];
+    for(const x of Array.isArray(links)?links:[]) if(x&&recoveryHttp(x.url)&&!sourceLinks.some(y=>same(x,y)))sourceLinks.push(clone(x));
+    writeRecoveryJournal({...j,records:uniqueRecovery([...(j.records||[]),...(Array.isArray(incoming)?incoming:[])]),sourceLinks});
   }
   function groupCandidate(g,sources) {
     const candidates=g.entries.map(x=>recoveryCandidate(x,sources.records,sources.cache)).filter(Boolean);
@@ -664,7 +667,7 @@
       added.push(item);resolved.add(g.key);
     }
     // The journal is marked resolved only after links have been durably saved.
-    if(added.length){state.items.push(...added);state.projects=normalizeProjects(state.projects,state.items);save();}
+    if(added.length){const priorItems=state.items.slice(),priorProjects=state.projects.slice();try{state.items.push(...added);state.projects=normalizeProjects(state.projects,state.items);save();}catch(e){state.items=priorItems;state.projects=priorProjects;throw e;}}
     writeRecoveryJournal({...j,resolved:[...resolved]});
     if(meta.enabled){observe();scheduleAutoSync();}
     render();
@@ -673,7 +676,7 @@
   }
   function showRecoveryPanel() {
     const groups=recoveryGroups(),sources=recoverySources();
-    const html='<p class="settings-lead">端末の保存データ・同期前バックアップ・ページ情報キャッシュから元URLを探します。一致が確認できない記録は残します。</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll">一括復帰（'+groups.length+'件）</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元JSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
+    const html='<p class="settings-lead">端末の保存データ・同期前バックアップ・ページ情報キャッシュから元URLを探します。一致が確認できない記録は残します。別端末のバックアップJSONも照合できます。</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll">一括復帰（'+groups.length+'件）</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元・バックアップJSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
       const r=g.entry.record||{},candidate=groupCandidate(g,sources);
       const title=String(r.title||r.description||'内容不明の記録').slice(0,180);
       return '<div class="quick-sync-conflict"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(candidate?'元URL候補あり':'元URL未特定')+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">この記録を復元</button>':'')+'</div>';
