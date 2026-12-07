@@ -89,11 +89,30 @@ const state = {
 
 // A stale browser tab must not replace the entire library with its old snapshot.
 let localBaseline = null;
+const LOCAL_RECOVERY_KEY='quick-links-local-recovery-v1';
+// Preserve raw records before normalization can discard incomplete links.
+function localRecoveryRecords() {
+  try {const x=JSON.parse(localStorage.getItem(LOCAL_RECOVERY_KEY)||'[]');return Array.isArray(x)?x:[];}catch(_){return [];}
+}
+function preserveIncompleteLinks(items) {
+  if(!Array.isArray(items))return;
+  const incomplete=items.filter(x=>x&&typeof x==='object'&&!x.archived&&!String(x.url||'').trim());
+  if(!incomplete.length)return;
+  const old=localRecoveryRecords(), keys=new Set(old.map(x=>JSON.stringify(x)));
+  const next=old.slice();
+  for(const record of incomplete){
+    const entry={kind:'links',reason:'missing-url',record};
+    const key=JSON.stringify(entry);
+    if(!keys.has(key)){keys.add(key);next.push(entry);}
+  }
+  if(next.length!==old.length)localStorage.setItem(LOCAL_RECOVERY_KEY,JSON.stringify(next));
+}
 function readStoredLibrary() {
   const raw=localStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   const data=JSON.parse(raw);
   if (!Array.isArray(data.items) || (data.promptMemos!=null && !Array.isArray(data.promptMemos))) throw Error('端末データの形式が不正です');
+  preserveIncompleteLinks(data.items);
   return data;
 }
 function librarySnapshot(data=state) {
@@ -110,7 +129,7 @@ function rebaseLocalRecords(base,local,stored) {
     if(!b) { result.push(l); continue; }
     const item={...r};
     for(const key of new Set([...Object.keys(b),...Object.keys(l)])) {
-      if(!equalLocal(l[key],b[key])) item[key]=l[key];
+      if(l[key]!==undefined&&!equalLocal(l[key],b[key])) item[key]=l[key];
     }
     result.push(item);
   }
@@ -135,6 +154,10 @@ function refreshLocalLibrary() {
 }
 function save(replaceFromSync=false) {
   if(!replaceFromSync) refreshLocalLibrary();
+  // Even when applying a remote snapshot, keep incomplete raw records before replacing storage.
+  const previous=localStorage.getItem(STORAGE_KEY);
+  if(previous)preserveIncompleteLinks(JSON.parse(previous).items);
+  preserveIncompleteLinks(state.items);
   const payload = {
     activeTab: state.activeTab,
     query: state.query,
@@ -163,6 +186,7 @@ function load() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
+    preserveIncompleteLinks(data.items);
     Object.assign(state, {
       ...data,
       items: normalizeLinkItems(data.items || []),
@@ -207,7 +231,7 @@ function normalizePromptCategories(categories, memos = state.promptMemos) {
 function normalizeLinkItems(list) {
   const now = new Date().toISOString();
   return (Array.isArray(list) ? list : [])
-    .filter(item => item && item.title && item.url && !item.archived)
+    .filter(item => item && String(item.url||'').trim() && !item.archived)
     .map(item => {
       const favoriteType = item.favoriteType || (item.isFavorite ? 'normal' : 'none');
       return {
@@ -1689,7 +1713,8 @@ function exportData() {
     source: 'quick-links-mobile-localstorage-html',
     quickLinks: { items: activeItems, projects: activeProjects, projectColors: activeProjectColors, currentSortMode: state.linkSort, showArchived: false, floatingSearchEnabled: false },
     promptMemos: { items: state.promptMemos, categories: activePromptCategories },
-    thoughts: { items: window.QLThoughts?.exportNotes?.() || [] }
+    thoughts: { items: window.QLThoughts?.exportNotes?.() || [] },
+    recovery: window.QuickLinksSync?.exportRecovery?.() || localRecoveryRecords()
   };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -1725,7 +1750,9 @@ function normalizeImportedPromptCategories(raw, importedPrompts) {
 
 function importFromText(text, mode = 'merge') {
   const raw = JSON.parse(text);
-  const importedLinks = normalizeLinkItems(normalizeImportedQuickLinks(raw));
+  const rawLinks=normalizeImportedQuickLinks(raw);
+  preserveIncompleteLinks(rawLinks);
+  const importedLinks = normalizeLinkItems(rawLinks);
   const importedPrompts = normalizePromptItems(normalizeImportedPrompts(raw));
   const importedThoughts = Array.isArray(raw?.thoughts?.items) ? raw.thoughts.items :
     (Array.isArray(raw?.thoughts) ? raw.thoughts : null);
@@ -1755,13 +1782,14 @@ function importFromText(text, mode = 'merge') {
       thoughtAdd: importedThoughts?.length || 0, replaced: true };
   }
 
+  refreshLocalLibrary();
   let linkAdd = 0, linkMerge = 0, promptAdd = 0, promptMerge = 0;
   const linkIndex = new Map();
   state.items.forEach((item, index) => linkIndex.set(getLinkKey(item), index));
   importedLinks.forEach(item => {
     const key = getLinkKey(item);
     if (linkIndex.has(key)) { const idx = linkIndex.get(key); state.items[idx] = mergeLink(state.items[idx], item); linkMerge++; }
-    else { const restored=window.QuickLinksSync?.getMeta().tombstones?.links?.[item.id]?{...item,id:uid('link'),updatedAt:new Date().toISOString()}:item;state.items.push(restored); linkIndex.set(key, state.items.length - 1); linkAdd++; }
+    else { const collision=state.items.some(x=>x.id===item.id)||window.QuickLinksSync?.getMeta().tombstones?.links?.[item.id];const restored=collision?{...item,id:uid('link'),updatedAt:new Date().toISOString()}:item;state.items.push(restored); linkIndex.set(key, state.items.length - 1); linkAdd++; }
   });
   const promptIndex = new Map();
   state.promptMemos.forEach((memo, index) => promptIndex.set(getPromptKey(memo), index));

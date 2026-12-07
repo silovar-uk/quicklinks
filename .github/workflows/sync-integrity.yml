@@ -1,0 +1,51 @@
+name: Sync integrity QA
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync-integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run sync and recovery unit tests
+        run: node --test tests/sync-safety.test.cjs
+      - name: Install browsers
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium webkit
+      - name: Start local server
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/quicklinks-sync-server.log 2>&1 &
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Browser recovery and sync tests
+        env:
+          LOCAL_URL: http://127.0.0.1:4173/
+        run: node scripts/sync-regression.mjs
+      - name: Check production script versions
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          versions=$(grep -oE '(core|ui|sync|thoughts)\.js\?v=[^"]*' index.html)
+          for i in {1..18}; do
+            html=$(curl -fsSL -H 'Cache-Control: no-cache' "https://silovar-uk.github.io/quicklinks/?ci=${GITHUB_SHA}" || true)
+            ok=1
+            for v in $versions; do
+              if ! grep -qF "$v" <<< "$html"; then ok=0; fi
+            done
+            if [ "$ok" -eq 1 ]; then echo "Published script versions verified"; exit 0; fi
+            sleep 10
+          done
+          echo "Published version not verified" >&2
+          exit 1

@@ -224,3 +224,96 @@ for (const [name, browserType] of [['chromium', chromium], ['webkit', webkit]]) 
 }
 
 console.log(JSON.stringify({ syncRecovery: 'PASS', engines: ['chromium', 'webkit'] }, null, 2));
+
+async function testRecoveryButton(name,browserType){
+  const browser=await browserType.launch({headless:true});
+  const context=await browser.newContext({viewport:{width:390,height:844}});
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  const records=Array.from({length:24},(_,i)=>({kind:'links',reason:'missing-url',record:{id:'qa-missing-'+i,description:i===23?'':'Example recovered description '+i,addedAt:'2026-12-07T00:00:00Z'}}));
+  try {
+    await page.addInitScript(({state,records})=>{
+      if(sessionStorage.getItem('qa-recovery-seeded'))return;
+      sessionStorage.setItem('qa-recovery-seeded','yes');
+      localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(state));
+      localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));
+    },{state:stateFixture(),records});
+    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>{U.view='manage';render();});
+    await page.locator('#recoveryManageButton').click();
+    await page.locator('#syncModalBody [role=status]').waitFor();
+    assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/仮復帰 24件/);
+    const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items);
+    assert.equal((await stored()).length,25);
+    await page.locator('#recoveryRestoreAll').click();
+    assert.equal((await stored()).length,25);
+    await page.locator('#recoveryShowList').click();
+    assert.match(await page.locator('#libTitle').innerText(),/復元待ち/);
+    assert.match(await page.locator('#libCount').innerText(),/24件/);
+    await page.reload({waitUntil:'domcontentloaded'});
+    assert.equal((await stored()).length,25);
+    await page.evaluate(()=>{U.view='manage';render();});
+    await page.locator('#recoveryManageButton').click();
+    assert.match(await page.locator('#syncModalBody').innerText(),/仮復帰済み 24件/);
+    const initial=(await stored()).find(x=>x.id==='qa-missing-0');
+    await page.locator('[data-recovery-url="0"]').fill('https://example.com/restored');
+    await page.locator('[data-recover-one="0"]').click();
+    const final=await stored();
+    assert.equal(final.length,25);
+    assert.equal(final.find(x=>x.id===initial.id).url,'https://example.com/restored');
+    assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/完全復帰 1件/);
+    assert.deepEqual(errors,[]);
+    console.log(name+' one-click recovery: PASS (24, repeat, drawer, reload, upgrade)');
+  }finally{await context.close();await browser.close();}
+}
+for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryButton(name,type);
+
+async function testRecoveryDuringSync(name,browserType){
+  const browser=await browserType.launch({headless:true});
+  const contexts=await Promise.all([browser.newContext({viewport:{width:390,height:844}}),browser.newContext()]);
+  let remoteBody=null, remoteEtag='"initial"',writes=0,hold=false,release;
+  const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,If-Match,If-None-Match','Access-Control-Expose-Headers':'ETag','Cache-Control':'no-store'};
+  const routeHandler=async route=>{
+    const req=route.request();
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(req.method()==='GET')return route.fulfill({status:remoteBody?200:404,headers:{...headers,'Content-Type':'application/json',ETag:remoteEtag},body:remoteBody||'not found'});
+    if(req.method()==='PUT'){
+      if(hold){hold=false;await new Promise(resolve=>{release=resolve;});}
+      remoteBody=req.postData();remoteEtag='"write-'+(++writes)+'"';
+      return route.fulfill({status:204,headers:{...headers,ETag:remoteEtag}});
+    }
+    return route.fulfill({status:405,headers});
+  };
+  try{
+    for(const c of contexts)await c.route(ENDPOINT+'/**',routeHandler);
+    const a=await contexts[0].newPage(),b=await contexts[1].newPage();
+    const records=Array.from({length:24},(_,i)=>({kind:'links',reason:'missing-url',record:{id:'sync-missing-'+i,description:'QA description '+i,addedAt:'2026-12-07T00:00:00Z'}}));
+    const initial=stateFixture(), seed=syncMeta({dirty:true});
+    await a.addInitScript(({initial,seed,records})=>{if(sessionStorage.getItem('qa-sync-recovery'))return;sessionStorage.setItem('qa-sync-recovery','1');localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(initial));localStorage.setItem('quick-links-sync-v1',JSON.stringify(seed));localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));},{initial,seed,records});
+    hold=true;
+    await a.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await a.waitForFunction(()=>window.QuickLinksSync.getMeta().syncing);
+    // A click while the first remote write is active must still persist all local records.
+    await a.evaluate(()=>{U.view='manage';render();});
+    await a.locator('#recoveryManageButton').click();
+    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items.length),25);
+    // The route may still be encrypting or getting the remote state.
+    for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,20));
+    assert.ok(release,'first PUT is waiting');
+    release();
+    await a.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return !m.syncing&&!m.dirty&&!m.lastError;},null,{timeout:12000});
+    assert.ok(writes>=2,'local recovery triggers a second write');
+    const second={...initial,items:[{...initial.items[0],id:'independent-device-link',url:'https://example.com/independent'}]};
+    await b.addInitScript(({second,seed})=>{localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(second));localStorage.setItem('quick-links-sync-v1',JSON.stringify({...seed,deviceId:'qa-other'}));},{second,seed});
+    await b.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    // Pairing bootstrap uses exact URLs; the independent device has a different URL.
+    await b.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return !m.syncing&&!m.dirty&&!m.lastError&&state.items.length===26;},null,{timeout:12000});
+    assert.equal(await b.evaluate(()=>state.items.filter(x=>x.url.includes('#recovery=')).length),24);
+    await a.reload({waitUntil:'domcontentloaded'});
+    await a.waitForFunction(()=>!!window.QuickLinksSync);
+    await a.evaluate(()=>window.QuickLinksSync.syncNow());
+    assert.equal(await a.evaluate(()=>state.items.length),26);
+    console.log(name+' recovery during sync + second device: PASS');
+  }finally{if(release)release();for(const c of contexts)await c.close();await browser.close();}
+}
+for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryDuringSync(name,type);
