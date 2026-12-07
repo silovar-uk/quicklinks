@@ -513,7 +513,10 @@ function renderManage() {
       const text = $('importText').value.trim();
       if (!text) { toast('JSONを入力してください'); return; }
       try {
+        const parsed=JSON.parse(text);
+        if(parsed?.schemaVersion==='quick-links-recovery-v1'){window.QuickLinksSync?.importRecovery(parsed);$('importText').value='';return;}
         const r = importFromText(text, mode);
+        if(Array.isArray(parsed?.recovery)&&parsed.recovery.length)window.QuickLinksSync?.importRecovery(parsed);
         if (r.empty) { toast('取り込めるデータが見つかりません'); return; }
         $('importText').value = '';
         render();
