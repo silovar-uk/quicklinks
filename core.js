@@ -1487,7 +1487,7 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
 function careCandidates() {
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   const excluded = new Set(Object.keys(RF.failed || {}).filter(id => timeValue(RF.failed[id]) >= cutoff));
-  const active = state.items.filter(item => !item.archived);
+  const active = state.items.filter(item => !item.archived && sourceOf(item.url).src !== '復元待ち');
   const need = active.filter(item => (needsVideoRepair(item) || needsDescriptionRepair(item.description, item.title) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
   return {
     fetchable: need.filter(item => !isLoginHost(item.url)),
