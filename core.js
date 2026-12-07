@@ -93,7 +93,7 @@ function readStoredLibrary() {
   const raw=localStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   const data=JSON.parse(raw);
-  if (!Array.isArray(data.items) || !Array.isArray(data.promptMemos)) throw Error('端末データの形式が不正です');
+  if (!Array.isArray(data.items) || (data.promptMemos!=null && !Array.isArray(data.promptMemos))) throw Error('端末データの形式が不正です');
   return data;
 }
 function librarySnapshot(data=state) {
@@ -578,7 +578,8 @@ function deck(drawer, kind) {
   let entry = MK.decks[key];
   if (entry) {
     const filtered = entry.order.filter(id => poolIds.has(id));
-    const added=[...poolIds].filter(id=>!entry.order.includes(id));
+    const orderedIds=new Set(entry.order);
+    const added=[...poolIds].filter(id=>!orderedIds.has(id));
     if (filtered.length !== entry.order.length || added.length) {
       entry.order = [...filtered,...added];
       entry.pos = Math.min(entry.pos, Math.max(0, entry.order.length - 1));
@@ -1759,7 +1760,7 @@ function importFromText(text, mode = 'merge') {
   importedLinks.forEach(item => {
     const key = getLinkKey(item);
     if (linkIndex.has(key)) { const idx = linkIndex.get(key); state.items[idx] = mergeLink(state.items[idx], item); linkMerge++; }
-    else { state.items.push(item); linkIndex.set(key, state.items.length - 1); linkAdd++; }
+    else { const restored=window.QuickLinksSync?.getMeta().tombstones?.links?.[item.id]?{...item,id:uid('link'),updatedAt:new Date().toISOString()}:item;state.items.push(restored); linkIndex.set(key, state.items.length - 1); linkAdd++; }
   });
   const promptIndex = new Map();
   state.promptMemos.forEach((memo, index) => promptIndex.set(getPromptKey(memo), index));
