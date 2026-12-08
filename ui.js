@@ -821,7 +821,7 @@ function isUncategorizedCategory(name) {
 
 /* ============ 札の選び方(引き出し・カテゴリで共通。計画書4.2) ============ */
 // 引き出し・カテゴリを札として並べ、上の欄に打つと絞り込み、なければその名前で新しく作れる(PC)。
-// スマホは打たずに選ぶ:欄を出さず、札を3列で全部並べ、新しい名前は先頭の「＋」から名前のカードで書く(計画書「揺らさずに、仕舞う」P2)。
+// スマホも検索欄を表示し、札を3列で全部並べる。新しい名前は先頭の「＋」から名前のカードで書ける。
 // 札は開くたびに一度だけ並べ、打つたびには表示・非表示と「新しく作る」の札の文字だけを変える。
 // iPhoneの日本語入力は、変換中のタップで確定だけを行うことがある。そのあいだに札を作り直すと、押した札が消えるため
 const tagKey = value => candidateKey(fold(value));
@@ -879,7 +879,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
   }
   function build(sel = selected) {
     selected = String(sel || '').trim();
-    expanded = hand(); // スマホは打たずに選ぶので、はじめから全部を並べる
+    expanded = hand(); // スマホでは検索前から全部を並べる
     const { names, recent } = tagChoices(kind);
     const tail = kind === 'links' ? ['未分類'] : [];
     const pin = selected && !tail.includes(selected) ? [selected] : [];
@@ -920,7 +920,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
     if (e.key === 'Enter') {
       e.preventDefault();
       const a = list.querySelector('.tag.is-active');
-      if (a) pick(a.dataset.name); else input.blur();
+      if (a) { if (canPick?.() !== false) pick(a.dataset.name); } else input.blur();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const vis = chips().filter(el => !el.hidden);
@@ -935,8 +935,8 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
   list.addEventListener('click', e => {
     const el = e.target.closest('.tag');
     if (!el || canPick?.() === false) return;
-    // 「＋ 新しい引き出し」:スマホは名前のカードを開く(画面の上で書く)。PCは名前の欄へ
-    if (el.hasAttribute('data-add')) { if (hand()) openNameSheet({ kind, words: words(), done: pick }); else input.focus(); return; }
+    // 「＋ 新しい引き出し」:PC・スマホともに名前のカードを開く
+    if (el.hasAttribute('data-add')) { openNameSheet({ kind, words: words(), done: pick }); return; }
     pick(el.dataset.name);
   });
   all.addEventListener('click', () => { expanded = !expanded; filter(); });
