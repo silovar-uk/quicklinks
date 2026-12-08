@@ -465,6 +465,12 @@ function bestAiLink() {
 
 const GENERIC_DESC = [/^作成した動画を友だち、家族、世界中の人たちと共有/, /^Enjoy the videos and music you love/i, /^Discover and share/i];
 
+function recoverySearchUrl(item) {
+  const title=String(item?.title||'').replace(/^【元URL未特定】\s*/,'').trim();
+  const description=String(item?.description||'').trim().slice(0,3500);
+  const prompt=['以下の保存記録から、元のWebページ・記事・動画のURLをWeb検索で特定してください。候補のタイトル・URL・一致する根拠を示し、特定できない場合は不明と明記してください。',title?'タイトル：'+title:'',description?'保存時の説明：'+description:''].filter(Boolean).join('\n\n');
+  return 'https://chatgpt.com/?prompt='+encodeURIComponent(Array.from(prompt).map(c=>c.length===1 && /[\uD800-\uDFFF]/.test(c)?'�':c).join(''));
+}
 function sourceOf(url) {
   const h = hostOf(url), u = String(url);
   if (h === 'silovar-uk.github.io' && /^https:\/\/silovar-uk\.github\.io\/quicklinks\/#recovery=/.test(u)) return {src:'復元待ち',kind:'deep'};
@@ -723,7 +729,7 @@ function canonicalUrl(value) {
     if (videoId) return 'https://www.youtube.com/watch?v=' + videoId;
     const article = myEssaysArticleRoute(url.href);
     if (article) { url.pathname = '/myessays/'; url.hash = '#/essay/' + encodeURIComponent(article.id) + '?lang=' + article.lang; }
-    else if (!/^#(?:!\/|\/)/.test(url.hash)) url.hash = '';
+    else if (!(url.origin==='https://silovar-uk.github.io' && url.pathname==='/quicklinks/' && url.hash.startsWith('#recovery=')) && !/^#(?:!\/|\/)/.test(url.hash)) url.hash = '';
     return url.href;
   } catch { return ''; }
 }
