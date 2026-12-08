@@ -767,6 +767,11 @@ function renderLibrary({U,state,itemHtml}) {
       '<div id="ql-tag-options" class="ql-tag-options" role="group" aria-label="既存のタグ候補" hidden></div><small id="ql-tag-hint">Enterまたは「追加」でタグを確定</small></div></div>' +
       '<label class="ql-task-capture" id="ql-thought-task-wrap"><input type="checkbox" id="ql-thought-task-flag"> やることにする <small>期限はあとから設定</small></label><div class="ql-form-actions"><button type="button" class="btn" id="ql-cancel">やめる</button><button type="button" class="btn primary" id="ql-save">保存</button></div></form>';
     document.body.append(dialog);
+    const fab=byId('ql-thought-fab');
+    if(fab){
+      fab.addEventListener('click',()=>{if(!dialog.open)openEditor();});
+      fab.hidden=false;
+    }
     byId('ql-tag-toggle').onclick=()=>{
       showTagOptions=!showTagOptions;
       if(!showTagOptions)byId('ql-tag-input').value='';
