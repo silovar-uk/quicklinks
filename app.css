@@ -288,8 +288,8 @@ textarea.inp{height:auto;min-height:92px;padding:9px 12px;line-height:1.65;resiz
 .paste-hint{display:none;margin:0;font-size:13px;color:var(--accent);font-weight:600;animation:hint 1.6s ease-in-out infinite}
 @keyframes hint{50%{opacity:.55}}
 .slot.is-asking{animation:ask .9s ease-out;border-radius:12px}
-/* 「＋ 新しい引き出し」の札はスマホだけ(PCは名前の欄に打つ) */
-.tag-add{display:none}
+/* 新規作成の札はPC・スマホともに初期表示する */
+.tag-add{display:inline-flex;border:1.5px dashed var(--accent);color:var(--accent)}
 /* 名前のカード:画面の上に出す。キーボードが来ても、欄は押し上げられない高さにある */
 dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(440px,calc(100% - 24px));border-radius:16px}
 .name-card{display:grid;gap:10px;padding:16px}
@@ -462,8 +462,9 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   #linkSheet #fCatField>.tagpick-head .lab{font-size:14px;color:var(--ink)}
   /* 指で押す札は44px前後の高さにする */
   .tag-btn{height:28px;padding:0 8px 0 9px;font-size:13px}
-  /* スマホの札の選び方:打つ欄は出さず、3列の札で全部を並べる。札は引き出しの色の地で見分ける。新しい名前は先頭の「＋」から */
-  .tagpick-input,.tagpick-all{display:none!important}
+  /* スマホでも検索欄を初期表示する。札は3列で並べ、新規作成は先頭の「＋」から */
+  .tagpick-all{display:none!important}
+  .tagpick-input{display:block;width:100%;min-width:0;min-height:44px;font-size:16px}
   .tags{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
   .tag{min-height:52px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:6px 10px;border-radius:12px;border-color:var(--c,var(--line2));background:var(--bg,var(--sheet));font-size:14px;text-align:left}
   .tag .dot{display:none}
