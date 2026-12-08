@@ -228,3 +228,29 @@
 
 .ql-thought-item:not(.ql-is-expanded) .ql-thought-open{cursor:pointer}
 .ql-reader-content{max-inline-size:40em}
+
+
+/* One-tap mobile capture: anchored to the existing thumb bar, outside the scrolling list.
+   No new grid row, no interference with the link-save or search buttons. */
+#ql-thought-fab{display:none}
+@media(max-width:899px){
+  #ql-thought-fab{
+    position:absolute;right:max(16px,env(safe-area-inset-right,0px));
+    bottom:calc(100% + 12px);z-index:1;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    min-height:56px;min-width:56px;padding:0 18px;
+    border:1px solid transparent;border-radius:999px;
+    background:var(--ql-thought-ink);color:#fff;
+    font-size:14px;font-weight:700;line-height:1;white-space:nowrap;
+    box-shadow:0 5px 16px rgba(30,53,31,.25);
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  }
+  #ql-thought-fab svg{width:24px;height:24px;stroke-width:1.9}
+  #ql-thought-fab:active{background:#3c503b;transform:translateY(1px)}
+  #ql-thought-fab:focus-visible{outline:3px solid var(--ql-thought-ink);outline-offset:3px}
+  /* The final item must be scrollable clear of the floating control. */
+  #center{padding-bottom:84px}
+}
+@media(max-width:899px) and (max-height:420px){
+  #ql-thought-fab{min-height:48px;padding-inline:14px;bottom:calc(100% + 6px)}
+}
