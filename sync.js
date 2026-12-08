@@ -495,6 +495,14 @@
       const key=recoveryKey(entry), id=String(entry.record.id);
       if(actual.has(id)||actual.has('restored-'+repairId('recovery',key)))resolved.add(key);
     }
+    // Completed recovery replaces its provisional alias, including on a stale device.
+    const pendingKeys=new Set();
+    merged.links=merged.links.filter(x=>{
+      const key=pendingRecoveryKey(x.url);
+      if(!key)return true;
+      if(resolved.has(key)||pendingKeys.has(key)){tomb.links[x.id]=now();return false;}
+      pendingKeys.add(key);return true;
+    });
     merged.recoveryResolved=uniq([...resolved]);
     merged.recovery=recovery.filter(x=>!resolved.has(recoveryKey(x)));
     merged.projects = uniq([...merged.projects, ...merged.links.map(x => x.projectName)]);
@@ -677,7 +685,7 @@
     return items.find(x=>pendingRecoveryKey(x.url)===group.key);
   }
   function planRecovery(groups,items,sources,tombstones,manual={},allowPending=true) {
-    const added=[],updated=[],resolved=[];
+    const added=[],updated=[],resolved=[],removed=[];
     let already=0,provisional=0,alreadyPending=0,unavailable=0;
     const used=new Set(items.map(x=>x.id));
     for(const g of groups){
@@ -687,20 +695,25 @@
       const original=g.entry.record||{},id=String(original.id||'');
       const restoredId='restored-'+repairId('recovery',g.key);
       const pending=recoveryPendingItem(g,items);
+      const duplicates=items.filter(x=>pendingRecoveryKey(x.url)===g.key && x.id!==pending?.id);
+      // Only remove proven aliases, never a similar title or description.
+      const originalSlot=items.find(x=>g.entry.reason==='missing-url' && x.id===id && !recoveryHttp(x.url) && !pendingRecoveryKey(x.url));
       const known=items.find(x=>recoveryHttp(x.url)&&(x.id===id||x.id===restoredId||x.id.startsWith(restoredId+'-'))&&(!candidate||canonicalUrl(x.url)===canonicalUrl(candidate.url)));
-      if(known&&!pending){already++;resolved.push(g.key);continue;}
+      if(known){if(pending)removed.push(pending.id);removed.push(...duplicates.map(x=>x.id));already++;resolved.push(g.key);continue;}
       if(!candidate&&!allowPending){unavailable++;continue;}
-      if(!candidate&&pending){alreadyPending++;continue;}
+      if(!candidate&&pending){removed.push(...duplicates.map(x=>x.id));if(originalSlot)removed.push(originalSlot.id);alreadyPending++;continue;}
       const isPending=!candidate;
-      let nextId=pending?.id||((id&&!used.has(id)&&!tombstones[id])?id:restoredId);
-      if(!pending&&(used.has(nextId)||tombstones[nextId])){let n=1;const root=restoredId;while(used.has(nextId)||tombstones[nextId])nextId=root+'-'+(++n);}
+      const slot=pending||originalSlot;
+      let nextId=slot?.id||((id&&!used.has(id)&&!tombstones[id])?id:restoredId);
+      if(!slot&&(used.has(nextId)||tombstones[nextId])){let n=1;const root=restoredId;while(used.has(nextId)||tombstones[nextId])nextId=root+'-'+(++n);}
       used.add(nextId);
       const actualTitle=String(candidate?.title||original.title||original.description||'内容不明の記録').trim().slice(0,180)||'内容不明の記録';
       const next={...candidate,...original,id:nextId,url:isPending?pendingRecoveryUrl(g.key):candidate.url,title:isPending?'【元URL未特定】'+actualTitle:actualTitle,projectName:isPending?RECOVERY_PROJECT:(candidate.projectName||original.projectName||'復元したリンク'),description:original.description||candidate?.description||'',updatedAt:now(),archived:false};
-      if(pending)updated.push(next);else added.push(next);
+      if(slot)updated.push(next);else added.push(next);
+      removed.push(...duplicates.map(x=>x.id));if(pending&&originalSlot)removed.push(originalSlot.id);
       if(isPending)provisional++;else resolved.push(g.key);
     }
-    return {added,updated,resolved,already,provisional,alreadyPending,unavailable};
+    return {added,updated,resolved,removed:uniq(removed),already,provisional,alreadyPending,unavailable};
   }
   function restoreRecovery(groups,manual={},allowPending=true) {
     // Recovery is a local edit. The in-flight snapshot guard preserves it and schedules follow-up sync.
@@ -711,14 +724,16 @@
     const fresh=recoveryGroups().filter(g=>wanted.has(g.key));
     const result=planRecovery(fresh,state.items,sources,meta.tombstones.links,manual,allowPending);
     const full=result.resolved.length-result.already;
-    if(result.added.length||result.updated.length){
+    if(result.added.length||result.updated.length||result.removed.length){
       const priorItems=state.items.slice(),priorProjects=state.projects.slice();
       const updates=new Map(result.updated.map(x=>[x.id,x]));
       try {
-        state.items=normalizeLinkItems([...result.added,...state.items.map(x=>updates.get(x.id)||x)]);
+        const removed=new Set(result.removed);
+        state.items=normalizeLinkItems([...result.added,...state.items.filter(x=>!removed.has(x.id)).map(x=>updates.get(x.id)||x)]);
         state.projects=normalizeProjects(state.projects,state.items);
         save();
       }catch(e){state.items=priorItems;state.projects=priorProjects;throw e;}
+      result.removed.forEach(id=>recordDeletion('links',id));
     }
     result.resolved.forEach(k=>resolved.add(k));
     if(result.resolved.length)writeRecoveryJournal({...j,resolved:[...resolved]});
@@ -730,16 +745,19 @@
     showRecoveryPanel(summary);
   }
   function showRecoveryPanel(result=null,focusKey='') {
-    const groups=recoveryGroups(),sources=recoverySources();
-    const pendingCount=groups.filter(g=>recoveryPendingItem(g,state.items)).length;
+    const allGroups=recoveryGroups(),sources=recoverySources();
+    const pendingCount=allGroups.filter(g=>recoveryPendingItem(g,state.items)).length;
+    // A provisional entry lives in its drawer, not also in the original recovery queue.
+    // Its original record remains in the journal for recovery and sync.
+    const groups=focusKey?allGroups.filter(g=>g.key===focusKey):allGroups.filter(g=>!recoveryPendingItem(g,state.items));
     if(!result)result=readRecoveryJournal().lastResult||null;
     const summary=result?'<div class="quick-sync-conflict" role="status"><strong>'+esc(result.message||('完全復帰 '+result.full+'件・仮復帰 '+result.provisional+'件'))+'</strong>'+(result.message?'':'<div>復帰済み '+result.already+'件・仮復帰済み '+result.alreadyPending+'件</div><div>元URL未特定・要確認 '+result.remaining+'件</div>')+'</div>':'';
-    const html=summary+'<p class="settings-lead">元URLが見つかれば完全復帰します。見つからなくても、説明文・日時を「復元待ち（元URL未特定）」の引き出しに仮復帰します。仮復帰のリンクは元ページではなく、この確認画面を開きます。</p><p class="quick-sync-note">一覧未反映 '+(groups.length-pendingCount)+'件 ／ 仮復帰済み '+pendingCount+'件 ／ 元URL要確認 '+groups.length+'件</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll">一括復帰（'+groups.length+'件）</button><button type="button" class="btn ghost" id="recoveryShowList">復元待ちのリンク一覧を開く</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元・バックアップJSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
+    const html=summary+'<p class="settings-lead">元URLが見つかれば完全復帰します。見つからない記録は「復元待ち（元URL未特定）」に移動し、元の一覧には表示しません。移動後は引き出しからGPTで検索・元URLで完全復帰できます。</p><p class="quick-sync-note">一覧未反映 '+(allGroups.length-pendingCount)+'件 ／ 仮復帰済み '+pendingCount+'件 ／ 元URL要確認 '+allGroups.length+'件</p><button type="button" class="btn primary quick-sync-main" id="recoveryRestoreAll" '+(groups.length?'':'disabled')+'>一括復帰（'+groups.length+'件）</button><button type="button" class="btn ghost" id="recoveryShowList">復元待ちのリンク一覧を開く</button><div class="settings-grid"><button type="button" class="btn ghost" id="recoveryImport">復元・バックアップJSONを読み込む</button><button type="button" class="btn ghost" id="recoveryExport">未復元JSONを書き出す</button></div><input type="file" id="recoveryFile" accept=".json,application/json" hidden>'+groups.map((g,i)=>{
       const r=g.entry.record||{},candidate=groupCandidate(g,sources),pending=recoveryPendingItem(g,state.items);
       const title=String(r.title||r.description||'内容不明の記録').slice(0,180);
       const status=candidate?'元URL候補あり':pending?'仮復帰済み・元URL未特定':'元URL未特定・未復帰';
       const hints=uniq((String(r.description||'').match(/https?:\/\/[^\s<>"']+/g)||[]).map(x=>recoveryHttp(x.replace(/[、。！？，．）】」』]+$/,''))).filter(Boolean));
-      return '<div class="quick-sync-conflict" data-recovery-row="'+i+'"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(status)+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(!candidate&&hints.length?'<div class="quick-sync-note">説明文に含まれるURL（元URLとは限りません）</div>'+hints.map(url=>'<a class="quick-sync-note" target="_blank" rel="noopener noreferrer" style="overflow-wrap:anywhere" href="'+esc(url)+'">'+esc(url)+'</a>').join('<div></div>'):'')+(g.entry.kind==='links'?'<input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">元URLで完全復帰</button>':'')+'</div>';
+      return '<div class="quick-sync-conflict" data-recovery-row="'+i+'"><strong>'+esc(title)+'</strong><div class="quick-sync-note">'+esc(fmt(r.addedAt))+' · '+esc(status)+'</div>'+(candidate?'<div class="quick-sync-note" style="overflow-wrap:anywhere">'+esc(candidate.url)+'</div>':'')+(!candidate&&hints.length?'<div class="quick-sync-note">説明文に含まれるURL（元URLとは限りません）</div>'+hints.map(url=>'<a class="quick-sync-note" target="_blank" rel="noopener noreferrer" style="overflow-wrap:anywhere" href="'+esc(url)+'">'+esc(url)+'</a>').join('<div></div>'):'')+(g.entry.kind==='links'?'<a class="btn ghost" target="_blank" rel="noopener noreferrer" href="'+esc(recoverySearchUrl(pending||r))+'">GPTで検索</a><input type="url" class="inp" data-recovery-url="'+i+'" placeholder="元のURLを入力"><button class="btn ghost" type="button" data-recover-one="'+i+'">元URLで完全復帰</button>':'')+'</div>';
     }).join('');
     openSyncModal('リンクの復元',html);
     const run=(gs,manual,allowPending=true)=>{try{restoreRecovery(gs,manual,allowPending);}catch(e){showRecoveryPanel({message:e.message||'復元できませんでした'});}};
