@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
 <link rel="stylesheet" href="./app.css?v=20261130-remove-time-shelf-1">
-<link rel="stylesheet" href="./thoughts.css?v=20261201-thought-reader-2">
+<link rel="stylesheet" href="./thoughts.css?v=20261208-thought-fab-1">
 </head>
 <body>
 <div id="app">
@@ -69,9 +69,10 @@
     </main>
   </div>
 
-  <nav id="bottomBar" aria-label="探す・保存">
+  <nav id="bottomBar" aria-label="探す・保存・思ったこと">
     <button id="searchOpen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>探す・貼る</button>
     <button id="bottomAdd" type="button" aria-label="リンクを保存"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="ql-thought-fab" type="button" aria-label="思ったことを追加" aria-haspopup="dialog" aria-controls="ql-thought-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 6.5l4 4M5 19h4L20 8l-4-4L5 15v4Z"/><path d="M5 5v5M2.5 7.5h5"/></svg><span>思ったこと</span></button>
   </nav>
 </div>
 
@@ -187,6 +188,6 @@
 <script src="./core.js?v=20261208-recovery-audit-5"></script>
 <script src="./ui.js?v=20261208-recovery-audit-5"></script>
 <script src="./sync.js?v=20261208-recovery-audit-5"></script>
-<script src="./thoughts.js?v=20261207-sync-safety-1"></script>
+<script src="./thoughts.js?v=20261208-thought-fab-1"></script>
 </body>
 </html>
