@@ -78,6 +78,17 @@ async function snapshotMobile(page) {
   });
 }
 
+async function assertThoughtFab(page,label){
+  const box=await page.locator('#ql-thought-fab').boundingBox();
+  const bar=await page.locator('#bottomBar').boundingBox();
+  assert.ok(box&&bar,label+' FAB and navigation are visible');
+  assert.ok(box.width>=56&&box.height>=48,label+' touch target is large');
+  assert.ok(box.x+box.width<=bar.x+bar.width&&box.x>=bar.x,label+' no horizontal overflow');
+  assert.ok(box.y+box.height<=bar.y-5,label+' stays above navigation');
+  const topmost=await page.locator('#ql-thought-fab').evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});
+  assert.equal(topmost,true,label+' is not obstructed');
+  return box;
+}
 async function testMobile(engineName, browserType, width) {
   const browser = await browserType.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -88,6 +99,7 @@ async function testMobile(engineName, browserType, width) {
   try {
     await seed(page);
     let before = await snapshotMobile(page);
+    const fabBefore=await assertThoughtFab(page,engineName+' '+width+' initial');
 
     assert.equal(before.bodyOverflow, 'hidden', engineName + ' body does not scroll');
     assert.equal(before.appDisplay, 'grid', engineName + ' app uses grid shell');
@@ -114,10 +126,33 @@ async function testMobile(engineName, browserType, width) {
     assert.equal(afterScroll.bodyScroll, 0, engineName + ' body scroll remains zero');
     assert.equal(afterScroll.docScroll, 0, engineName + ' document scroll remains zero');
     assert.ok(Math.abs(afterScroll.barTop - before.barTop) <= 1, engineName + ' bar top is stable while #center scrolls');
+    const fabAfter=await assertThoughtFab(page,engineName+' scrolled');
+    assert.ok(Math.abs(fabAfter.y-fabBefore.y)<=1,engineName+' FAB stays reachable while scrolling');
+    await page.locator('#ql-thought-fab').click();
+    await page.locator('#ql-thought-dialog').waitFor({state:'visible'});
+    assert.equal(await page.locator('#ql-thought-input').evaluate(el=>document.activeElement===el),true,engineName+' editor immediately focused');
+    const body='FAB capture '+engineName+' '+width;
+    await page.locator('#ql-thought-input').fill(body);
+    await page.locator('#ql-save').click();
+    await page.locator('#ql-thought-dialog').waitFor({state:'hidden'});
+    const notes=await page.evaluate(()=>JSON.parse(localStorage.getItem('quicklinks-thoughts-v1')||'[]'));
+    assert.equal(notes.filter(n=>n.body===body).length,1,engineName+' one saved thought');
+    await page.locator('#manageButton').click();
+    await assertThoughtFab(page,engineName+' management');
+    await page.locator('#ql-thought-fab').click();
+    await page.locator('#ql-cancel').click();
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('quicklinks-thoughts-v1')||'[]').length),notes.length,engineName+' cancel does not save');
+    await page.locator('#manageButton').click();
+    await page.locator('[data-seg="prompts"]').click();
+    await assertThoughtFab(page,engineName+' prompts');
+    await page.locator('[data-seg="links"]').click();
+    assert.ok(await page.locator('#bottomAdd').isVisible(),engineName+' link save remains accessible');
+    assert.ok(await page.locator('#searchOpen').isVisible(),engineName+' search remains accessible');
 
     await page.setViewportSize({ width, height: 760 });
     await page.waitForTimeout(150);
     const shrunk = await snapshotMobile(page);
+    await assertThoughtFab(page,engineName+' smaller viewport');
     assert.ok(Math.abs(shrunk.barBottom - shrunk.innerHeight) <= 2, engineName + ' bar follows smaller viewport');
     assert.equal(shrunk.bodyScroll, 0, engineName + ' body remains fixed after viewport shrink');
 
@@ -151,6 +186,7 @@ async function testDesktop() {
       docScrollsFully: document.documentElement.scrollHeight <= window.innerHeight + 2,
     }));
 
+    assert.equal(await page.locator('#ql-thought-fab').isVisible(),false,'desktop keeps existing controls');
     assert.notEqual(data.bodyOverflow, 'hidden', 'desktop keeps the page from being clipped');
     assert.equal(data.appDisplay, 'grid', 'desktop keeps the header/desk grid shell');
     assert.equal(data.railOverflowY, 'auto', 'desktop rail scrolls on its own');
