@@ -403,6 +403,105 @@ async function flyInto(card, target) {
 function dropIntoDrawer(btn) {
   openUniversalUrl(btn.dataset.url, { name: btn.dataset.urlSaveTo, mobile: true });
 }
+
+/* ============ 検索結果の一括分類変更（リンクのみ） ============ */
+function bulkEligible(item) {
+  return item && !item.archived && sourceOf(item.url).src !== '復元待ち' && (item.projectName || '') !== '復元待ち';
+}
+function bulkSearchButton(links, mobile = false) {
+  const n = links.filter(bulkEligible).length;
+  return n ? '<div style="padding:8px 0"><button class="btn" type="button" data-bulk-search="'+(mobile?'mobile':'desktop')+'">検索結果を一括変更（'+n+'件）</button></div>' : '';
+}
+function openBulkSearch(mobile) {
+  const q = (mobile ? $('mSearchInput').value : U.query).trim();
+  if (!q || universalUrlIntent(q)) return;
+  refreshLocalLibrary();
+  const links = searchLinks(q).filter(bulkEligible);
+  if (!links.length) { toast('変更できるリンクがありません'); return; }
+  const old = $('bulkSearchSheet');
+  if (old?.open) return;
+  old?.remove();
+  const d = document.createElement('dialog');
+  d.id = 'bulkSearchSheet';
+  d.className = 'bottom';
+  d.setAttribute('aria-labelledby','bulkSearchTitle');
+  const names = tagChoices('links').names;
+  d.innerHTML = '<div class="sheet-head"><h2 id="bulkSearchTitle" tabindex="-1" autofocus>検索結果を一括変更</h2><button class="x" type="button" data-close>閉じる</button></div>'
+    + '<div class="sheet-body"><div>「'+escapeHtml(q)+'」に一致するリンク '+links.length+'件。移動するリンクを選択してください。</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" data-bulk-all>全選択</button><button type="button" class="btn" data-bulk-none>全解除</button><span data-bulk-count aria-live="polite"></span></div>'
+    + '<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">'
+    + links.map(item=>'<label style="display:flex;gap:10px;align-items:center;padding:11px;border-bottom:1px solid var(--line);cursor:pointer"><input type="checkbox" data-bulk-id="'+escapeHtml(item.id)+'" checked style="flex:none;width:20px;height:20px;accent-color:var(--accent)"><span style="min-width:0;overflow-wrap:anywhere"><strong>'+escapeHtml(view(item).title)+'</strong><span style="display:block;font-size:12px;opacity:.7">'+escapeHtml(item.projectName||'未分類')+' · '+escapeHtml(hostOf(item.url))+'</span></span></label>').join('')
+    + '</div></div><div style="padding:12px 16px 0;border-top:1px solid var(--line);display:grid;gap:8px"><label for="bulkTarget">移動先の引き出し</label><select id="bulkTarget" class="inp"><option value="">選択してください</option>'
+    + names.map((name,i)=>'<option value="'+(i+1)+'">'+escapeHtml(name)+'</option>').join('')
+    + '<option value="new">＋ 新しい引き出し</option></select><input id="bulkNewName" class="inp" type="text" maxlength="40" placeholder="新しい引き出し名" aria-label="新しい引き出し名" hidden><div data-bulk-status role="status" style="font-size:12px"></div></div>'
+    + '<div class="sheet-foot"><button class="btn" type="button" data-close>キャンセル</button><button class="btn primary" type="button" data-bulk-apply>移動する</button></div>';
+  document.body.append(d);
+  const boxes = [...d.querySelectorAll('[data-bulk-id]')];
+  const from = new Map(links.map(x=>[x.id,x.projectName||'未分類']));
+  const select = d.querySelector('#bulkTarget'), newName = d.querySelector('#bulkNewName');
+  const apply = d.querySelector('[data-bulk-apply]'), status = d.querySelector('[data-bulk-status]');
+  const chosen = () => boxes.filter(b=>b.checked).map(b=>b.dataset.bulkId);
+  const target = () => select.value==='new' ? resolveTagName('links',newName.value) : names[Number(select.value)-1] || '';
+  function update() {
+    const ids = chosen(), name = target();
+    newName.hidden = select.value !== 'new';
+    const n = name ? ids.filter(id=>from.get(id)!==name).length : 0;
+    d.querySelector('[data-bulk-count]').textContent = ids.length+' / '+boxes.length+'件選択';
+    apply.disabled = !name || !n;
+    apply.textContent = name ? n+'件を移動する' : '移動する';
+    status.textContent = name && ids.length>n ? (ids.length-n)+'件はすでに移動先にあります。' : '';
+  }
+  d.querySelector('[data-bulk-all]').onclick = ()=>{boxes.forEach(b=>b.checked=true);update();};
+  d.querySelector('[data-bulk-none]').onclick = ()=>{boxes.forEach(b=>b.checked=false);update();};
+  d.addEventListener('change',update);
+  newName.addEventListener('input',update);
+  apply.onclick = () => {
+    const ids = chosen(), name = target();
+    if (!name || !ids.length) return;
+    refreshLocalLibrary();
+    const matches = new Set(searchLinks(q).filter(bulkEligible).map(x=>x.id));
+    const stamp = new Date().toISOString();
+    const changes = [];
+    for (const id of ids) {
+      const item = find('link',id);
+      if (!matches.has(id) || !bulkEligible(item) || (item.projectName||'未分類')!==from.get(id) || from.get(id)===name) continue;
+      changes.push({id,from:item.projectName||'未分類',previousUpdatedAt:item.updatedAt});
+    }
+    if (!changes.length) { status.textContent='変更対象がなくなりました。閉じて検索し直してください。';apply.disabled=true;return; }
+    const oldProjects = state.projects.slice();
+    for(const change of changes) {const item=find('link',change.id);item.projectName=name;item.updatedAt=stamp;}
+    state.projects=normalizeProjects(state.projects,state.items);
+    try { save(); } catch(err) {
+      for(const change of changes) {const item=find('link',change.id);if(item){item.projectName=change.from;item.updatedAt=change.previousUpdatedAt;}}
+      state.projects=normalizeProjects(oldProjects,state.items);
+      status.textContent='保存できませんでした。変更を中止しました。';return;
+    }
+    closeSheet(d);
+    if(mobile) closeSheet($('searchSheet'));
+    render();
+    const skipped=ids.filter(id=>from.get(id)!==name).length-changes.length;
+    toast(changes.length+'件を「'+name+'」へ移動しました'+(skipped?'（'+skipped+'件は変更なし）':''),{ms:10000,action:{label:'元に戻す',fn:()=>{
+      refreshLocalLibrary();
+      const undoStamp=new Date().toISOString();
+      const restored=[];
+      for(const change of changes) {
+        const item=find('link',change.id);
+        if(!item||item.archived||item.projectName!==name||item.updatedAt!==stamp)continue;
+        item.projectName=change.from;item.updatedAt=undoStamp;restored.push(change);
+      }
+      state.projects=normalizeProjects(state.projects,state.items);
+      try {save();} catch(err) {
+        for(const change of restored){const item=find('link',change.id);if(item){item.projectName=name;item.updatedAt=stamp;}}
+        state.projects=normalizeProjects(state.projects,state.items);
+        toast('元に戻せませんでした');return;
+      }
+      render();toast(restored.length+'件を元に戻しました'+(restored.length<changes.length?'（変更済みのリンクは除外）':''));
+    }}});
+  };
+  update();
+  d.showModal();
+}
+
 function renderLib() {
   const q = U.query.trim();
   const showLib = U.view === 'links' || q;
@@ -425,7 +524,7 @@ function renderLib() {
     $('libTitle').textContent = `「${q}」`;
     $('libCount').textContent = `${r.links.length + r.prompts.length}件`;
     sel.hidden = true;
-    let i = 0, html = '';
+    let i = 0, html = bulkSearchButton(r.links);
     if (r.links.length) {
       html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${r.links.map(l => itemHtml(l, q, i++)).join('')}</div>`;
     }
@@ -1530,9 +1629,9 @@ function renderMobileResults() {
     return;
   }
   const links = searchLinks(q), prompts = searchPrompts(q);
-  $('mResults').innerHTML = (links.length ? `<div class="group-head">リンク <span class="n">${links.length}件</span></div><div class="grid">${links.slice(0, 20).map(l => itemHtml(l, q)).join('')}</div>` : '') +
+  $('mResults').innerHTML = bulkSearchButton(links, true) + ((links.length ? `<div class="group-head">リンク <span class="n">${links.length}件</span></div><div class="grid">${links.slice(0, 20).map(l => itemHtml(l, q)).join('')}</div>` : '') +
     (prompts.length ? `<div class="group-head">プロンプト <span class="n">${prompts.length}件</span></div>${prompts.slice(0, 20).map(p => rowHtml(p, q)).join('')}` : '') ||
-    `<div class="empty"><b>見つかりませんでした</b>ひらがなでも探せます。</div>`;
+    `<div class="empty"><b>見つかりませんでした</b>ひらがなでも探せます。</div>`);
   window.QLThoughts?.renderMobileSearch?.(q);
 }
 
@@ -1568,6 +1667,8 @@ render = function () {
 /* ============ イベント ============ */
 document.addEventListener('click', e => {
   const t = e.target;
+  const bulk = t.closest('[data-bulk-search]');
+  if (bulk) { openBulkSearch(bulk.dataset.bulkSearch === 'mobile'); return; }
   const closeBtn = t.closest('[data-close]');
   if (closeBtn) { closeSheet(closeBtn.closest('dialog')); return; }
 
