@@ -117,8 +117,8 @@
     }catch(err){status.textContent='登録できませんでした：'+(err.message||'保存エラー');commit.disabled=false}
   }
   // Shared prompt for the normal save sheet and JSON intake sheet.
-  function buildImportPrompt(){
-    const current=$('fUrl')?.value.trim()||'';
+  function buildImportPrompt(includeCurrentUrl=false){
+    const current=includeCurrentUrl?($('fUrl')?.value.trim()||''):'';
     let target='';
     try{
       const u=new URL(current);
@@ -135,8 +135,8 @@
     if(target)lines.push('登録対象URL：'+target);
     return lines.join('\n\n');
   }
-  async function copyImportPrompt(){
-    const prompt=buildImportPrompt();
+  async function copyImportPrompt(event){
+    const prompt=buildImportPrompt(event.currentTarget.id==='linkCopyJsonPrompt');
     if(await writeClip(prompt)){
       toast('JSON生成プロンプトをコピーしました。ChatGPTに貼り付けてください',{ms:4500});
     }else{
