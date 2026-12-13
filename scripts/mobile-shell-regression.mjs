@@ -163,6 +163,60 @@ async function testMobile(engineName, browserType, width) {
     assert.equal(restored.bodyScroll, 0, engineName + ' body remains fixed after restore');
     assert.ok(restored.docWidth <= restored.innerWidth, engineName + ' restored viewport has no horizontal overflow');
 
+    // URL/JSON registration: visible bounds, viewport recovery and top-layer copy feedback.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        readText:async()=>'',writeText:async text=>{
+          await new Promise(resolve=>setTimeout(resolve,150));
+          window.__copiedPrompt=text;
+        }
+      }});
+    });
+    async function assertSaveBounds(selector){
+      await page.locator(selector).waitFor({state:'visible'});
+      await page.waitForTimeout(180);
+      const m=await page.locator(selector).evaluate(el=>{
+        const d=el.getBoundingClientRect(), h=el.querySelector('.sheet-head').getBoundingClientRect();
+        const b=el.querySelector('.sheet-body'), r=b.getBoundingClientRect();
+        const vv=window.visualViewport;
+        return {top:d.top,bottom:d.bottom,viewportTop:vv?.offsetTop||0,
+          viewportBottom:(vv?.offsetTop||0)+(vv?.height||innerHeight),
+          headBottom:h.bottom,bodyTop:r.top,bodyHeight:r.height,
+          overflow:b.scrollWidth-b.clientWidth,after:getComputedStyle(b,'::after').content};
+      });
+      assert.ok(Math.abs(m.top-m.viewportTop)<=2,selector+' aligned at top '+JSON.stringify(m));
+      assert.ok(Math.abs(m.bottom-m.viewportBottom)<=2,selector+' fills visible viewport '+JSON.stringify(m));
+      assert.ok(m.headBottom<=m.bodyTop+1&&m.bodyHeight>0,selector+' header/body do not overlap');
+      assert.ok(m.overflow<=2,selector+' no horizontal overflow');
+      assert.equal(m.after,'none',selector+' no synthetic spacer');
+    }
+    await page.locator('#bottomAdd').click();
+    await assertSaveBounds('#linkSheet');
+    await page.locator('#linkCopyJsonPrompt').click();
+    await page.locator('#linkCopyJsonPrompt[data-copy-state="success"]').waitFor();
+    assert.match(await page.evaluate(()=>window.__copiedPrompt),/QuickLinks/);
+    assert.match(await page.locator('#linkCopyFeedback').textContent(),/ChatGPT/);
+    await page.locator('#fUrl').focus();
+    await page.setViewportSize({width,height:390});
+    await assertSaveBounds('#linkSheet');
+    await page.locator('#fUrl').blur();
+    await page.setViewportSize({width,height:844});
+    await assertSaveBounds('#linkSheet');
+    await page.locator('#jsonLinkOpen').click();
+    await assertSaveBounds('#jsonLinkSheet');
+    await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error('denied')}});
+    await page.locator('#jsonCopyJsonPrompt').click();
+    await page.locator('#jsonCopyJsonPrompt[data-copy-state="error"]').waitFor();
+    assert.ok(await page.locator('#jsonPromptFallback').isVisible(),'manual copy field is shown on denial');
+    assert.match(await page.locator('#jsonPromptFallback').inputValue(),/QuickLinks/);
+    await page.locator('#jsonLinkSheet .sheet-head [data-close]').click();
+    await page.locator('#jsonLinkSheet').waitFor({state:'hidden'});
+    for(let i=0;i<5;i++){
+      await page.locator('#bottomAdd').click();
+      await assertSaveBounds('#linkSheet');
+      await page.locator('#linkSheet .sheet-head [data-close]').click();
+      await page.locator('#linkSheet').waitFor({state:'hidden'});
+    }
     assert.deepEqual(pageErrors, [], engineName + ' has no page errors');
     return { engine: engineName, width, status: 'PASS', shellHeight: restored.shellHeight };
   } finally {

@@ -867,8 +867,15 @@ function linkDetail(item) {
     <div class="d-sec"><h3>URL</h3><div class="d-url">${escapeHtml(item.url)}</div></div></div>`;
 }
 // 開くたびに中のスクロールを先頭へ戻す(前回の位置のまま開くと、開いた瞬間にずれて見える)
-function showSheet(el) { if (!el.open) { el.showModal(); el.querySelector('.sheet-body')?.scrollTo(0, 0); } }
-function closeSheet(el) { if (el && el.open) el.close(); }
+function showSheet(el) {
+  if (!el.open) {
+    if (el.id === 'linkSheet' || el.id === 'jsonLinkSheet') shellMetrics();
+    el.showModal();
+    el.querySelector('.sheet-body')?.scrollTo(0, 0);
+    scheduleShell();
+  }
+}
+function closeSheet(el) { if (el && el.open) { el.close(); scheduleShell(); } }
 function openDetail(kind, id) {
   const it = find(kind, id);
   if (!it) return;
@@ -2012,14 +2019,25 @@ $('rail').addEventListener('drop', e => {
 const rootEl = document.documentElement;
 function shellMetrics() {
   const vv = window.visualViewport;
+  // 登録画面は推定したキーボード状態に依存させず、実際の可視領域を使う。
+  // ユーザーがピンチ拡大している間はレイアウト自体を縮めない。
+  const unzoomed = vv && Math.abs(vv.scale - 1) < 0.02;
+  const saveTop = unzoomed ? Math.max(0, Math.min(Math.round(vv.offsetTop), innerHeight - 1)) : 0;
+  const saveHeight = Math.max(1, Math.min(innerHeight - saveTop, Math.round(unzoomed ? vv.height : innerHeight)));
+  if (rootEl.style.getPropertyValue('--save-top') !== saveTop + 'px') rootEl.style.setProperty('--save-top', saveTop + 'px');
+  if (rootEl.style.getPropertyValue('--save-h') !== saveHeight + 'px') rootEl.style.setProperty('--save-h', saveHeight + 'px');
   // 拡大中(ピンチ・入力時の自動拡大)は visualViewport.height が倍率ぶん小さくなる。倍率を掛け戻し、外枠にはキーボードの分だけを反映する
   // WebKitで見える高さの報告が遅れても、縮んだ内側の高さを超えないようにする。
   const reportedH = vv ? vv.height * vv.scale : innerHeight;
   const h = Math.round(Math.min(reportedH, innerHeight));
-  rootEl.style.setProperty('--shell-h', h + 'px');
-  rootEl.style.setProperty('--vv-top', Math.round(vv ? vv.offsetTop : 0) + 'px');
+  if (rootEl.style.getPropertyValue('--shell-h') !== h + 'px') rootEl.style.setProperty('--shell-h', h + 'px');
+  const vvTop = Math.round(vv ? vv.offsetTop : 0) + 'px';
+  if (rootEl.style.getPropertyValue('--vv-top') !== vvTop) rootEl.style.setProperty('--vv-top', vvTop);
   const bar = $('bottomBar');
-  if (bar && bar.offsetParent) rootEl.style.setProperty('--bar-h', Math.ceil(bar.getBoundingClientRect().height) + 'px');
+  if (bar && bar.offsetParent) {
+    const barHeight = Math.ceil(bar.getBoundingClientRect().height) + 'px';
+    if (rootEl.style.getPropertyValue('--bar-h') !== barHeight) rootEl.style.setProperty('--bar-h', barHeight);
+  }
   const editing = !!document.activeElement?.matches?.('input, textarea, select');
   // WebKitでは画面サイズ変更時に入力欄のフォーカスが外れることがある。シートが開いていれば短い画面に対応する。
   const sheetActive = hand() && !!document.querySelector('dialog[open]');
@@ -2041,7 +2059,9 @@ setInterval(() => {
   const actual = Math.round(Math.min(v ? v.height * v.scale : innerHeight, innerHeight));
   const last = parseFloat(rootEl.style.getPropertyValue('--shell-h')) || 0;
   // 背景タブやWebKitの自動テストではrequestAnimationFrameが遅れるため、ここでは同期更新。
-  if (Math.abs(actual - last) > 1) shellMetrics();
+  const saveActive = document.querySelector('#linkSheet[open], #jsonLinkSheet[open]');
+  const topChanged = Math.abs((v?.offsetTop || 0) - (parseFloat(rootEl.style.getPropertyValue('--vv-top')) || 0)) > 1;
+  if (Math.abs(actual - last) > 1 || topChanged || saveActive) shellMetrics();
 }, 120);
 addEventListener('orientationchange', () => { shellMetrics.base = 0; scheduleShell(); });
 document.addEventListener('focusin', scheduleShell);

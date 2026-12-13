@@ -92,6 +92,8 @@ jobs:
           node --check sync.js
           node --check core.js
           node --check ui.js
+          node --check json-import.js
+          node --check scripts/mobile-shell-regression.mjs
           node --check scripts/thoughts-tasks-regression.mjs
 
       - name: Run thoughts-to-tasks acceptance QA

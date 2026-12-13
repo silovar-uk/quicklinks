@@ -135,18 +135,71 @@
     if(target)lines.push('登録対象URL：'+target);
     return lines.join('\n\n');
   }
+  const copyLabel='JSON生成プロンプトをコピー';
+  const copyJobs=new WeakMap();
+  function copyUi(btn){
+    const isLink=btn.id==='linkCopyJsonPrompt';
+    return {
+      sheet:$(isLink?'linkSheet':'jsonLinkSheet'),
+      feedback:$(isLink?'linkCopyFeedback':'jsonCopyFeedback'),
+      fallback:$(isLink?'linkPromptFallback':'jsonPromptFallback')
+    };
+  }
+  function resetCopy(btn){
+    const job=copyJobs.get(btn);
+    if(job)clearTimeout(job.timer);
+    copyJobs.delete(btn);
+    const {feedback,fallback}=copyUi(btn);
+    btn.textContent=copyLabel;
+    delete btn.dataset.copyState;
+    btn.removeAttribute('aria-disabled');
+    feedback.textContent='';
+    fallback.hidden=true;
+    fallback.value='';
+  }
   async function copyImportPrompt(event){
-    const prompt=buildImportPrompt(event.currentTarget.id==='linkCopyJsonPrompt');
-    if(await writeClip(prompt)){
-      toast('JSON生成プロンプトをコピーしました。ChatGPTに貼り付けてください',{ms:4500});
+    const btn=event.currentTarget;
+    if(btn.dataset.copyState==='pending')return;
+    resetCopy(btn);
+    const {sheet,feedback,fallback}=copyUi(btn);
+    const job={timer:0};
+    copyJobs.set(btn,job);
+    const prompt=buildImportPrompt(btn.id==='linkCopyJsonPrompt');
+    btn.dataset.copyState='pending';
+    btn.textContent='コピー中…';
+    btn.setAttribute('aria-disabled','true');
+    feedback.textContent='コピーしています…';
+    let ok=false;
+    try{
+      if(navigator.clipboard?.writeText){
+        await navigator.clipboard.writeText(prompt);
+        ok=true;
+      }
+    }catch{/* 許可されない環境では同じシート内で手動コピーできる。 */}
+    if(copyJobs.get(btn)!==job||!sheet.open)return;
+    btn.removeAttribute('aria-disabled');
+    if(ok){
+      btn.dataset.copyState='success';
+      btn.textContent='✓ コピーしました';
+      feedback.textContent='ChatGPTに貼り付けてください。';
+      job.timer=setTimeout(()=>{if(copyJobs.get(btn)===job)resetCopy(btn);},3500);
     }else{
-      const sheet=$('linkSheet').open?'link':'json';
-      const fallback=$(sheet==='link'?'linkPromptFallback':'jsonPromptFallback');
-      fallback.hidden=false;fallback.value=prompt;fallback.focus();fallback.select();
-      toast('コピーできない場合は、表示した文章を手動でコピーしてください',{ms:4500});
+      btn.dataset.copyState='error';
+      btn.textContent='再試行：プロンプトをコピー';
+      feedback.textContent='自動コピーできませんでした。下の文章を長押ししてコピーしてください。';
+      fallback.value=prompt;
+      fallback.hidden=false;
+      // フォーカス強制によるキーボード表示やスクロールの飛びを避ける。
+      fallback.scrollIntoView({block:'nearest'});
     }
   }
-  for(const id of ['linkCopyJsonPrompt','jsonCopyJsonPrompt'])$(id)?.addEventListener('click',copyImportPrompt);
+  for(const id of ['linkCopyJsonPrompt','jsonCopyJsonPrompt']){
+    const btn=$(id);
+    if(!btn)continue;
+    btn.addEventListener('click',copyImportPrompt);
+    const {sheet}=copyUi(btn);
+    sheet.addEventListener('close',()=>{if(!sheet.open)resetCopy(btn);});
+  }
   input.addEventListener('input',reset);
   $('jsonLinkOpen').addEventListener('click',()=>show());
   $('jsonLinkInspect').addEventListener('click',inspect);
