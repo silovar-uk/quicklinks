@@ -116,6 +116,37 @@
       toast(added.length+'件を登録しました'+(rows.length>added.length?'（重複はスキップ）':''));
     }catch(err){status.textContent='登録できませんでした：'+(err.message||'保存エラー');commit.disabled=false}
   }
+  // Shared prompt for the normal save sheet and JSON intake sheet.
+  function buildImportPrompt(){
+    const current=$('fUrl')?.value.trim()||'';
+    let target='';
+    try{
+      const u=new URL(current);
+      if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password)target=u.href;
+    }catch{}
+    const lines=[
+      'この会話で扱ったページ・記事・HTML・資料を、QuickLinksに登録するためのJSONにしてください。',
+      'URLは実在する正確なリンクを使用し、推測で作らないでください。認証が必要なページは、アクセスを試みず、この会話で確認できる情報を使ってください。',
+      '以下の6項目を含め、コピペできる有効なJSONだけを、1つのjsonコードブロックで出力してください。',
+      JSON.stringify({url:'https://example.com/',title:'内容がひと目でわかるタイトル',projectName:'適切な引き出し名',description:'何のページかを簡潔に説明',note:'自分用の補足（なければ空文字）',isFavorite:false},null,2),
+      'projectNameは既存の分類がわかれば優先し、不明なら短い日本語の分類名にしてください。isFavoriteは特に指定がなければfalse。説明は2〜3文程度。予約番号・認証情報・個人情報は含めないでください。',
+      '複数件の場合は同じ形式のオブジェクトの配列（最大100件）にしてください。URLが不明なら捏造せず、URLを確認してください。'
+    ];
+    if(target)lines.push('登録対象URL：'+target);
+    return lines.join('\n\n');
+  }
+  async function copyImportPrompt(){
+    const prompt=buildImportPrompt();
+    if(await writeClip(prompt)){
+      toast('JSON生成プロンプトをコピーしました。ChatGPTに貼り付けてください',{ms:4500});
+    }else{
+      const sheet=$('linkSheet').open?'link':'json';
+      const fallback=$(sheet==='link'?'linkPromptFallback':'jsonPromptFallback');
+      fallback.hidden=false;fallback.value=prompt;fallback.focus();fallback.select();
+      toast('コピーできない場合は、表示した文章を手動でコピーしてください',{ms:4500});
+    }
+  }
+  for(const id of ['linkCopyJsonPrompt','jsonCopyJsonPrompt'])$(id)?.addEventListener('click',copyImportPrompt);
   input.addEventListener('input',reset);
   $('jsonLinkOpen').addEventListener('click',()=>show());
   $('jsonLinkInspect').addEventListener('click',inspect);
