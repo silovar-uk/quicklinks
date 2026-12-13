@@ -105,7 +105,7 @@ function cardHtml(item, i, cur, mem) {
     <h3 class="card-title ${v.desc ? 'clamp3' : 'clamp6 text'}">${escapeHtml(v.title)}</h3>
     ${v.by ? `<span class="card-by">${escapeHtml(v.by)}</span>` : ''}
     ${v.desc ? `<p class="card-desc clamp4">${escapeHtml(v.desc)}</p>` : v.title.length < 30 ? `<p class="card-desc"><button class="btn quiet" type="button" data-refetch style="padding:0;height:auto">説明がありません。ページ情報を取り直す</button></p>` : ''}
-    <div class="card-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item,'btn quiet')}<button class="btn quiet" type="button" data-letgo>手放す</button><button class="btn quiet more" type="button" data-more aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
+    <div class="card-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item,'btn quiet')}<button class="btn quiet" type="button" data-letgo>削除</button><button class="btn quiet more" type="button" data-more aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
   </article>`;
 }
 function renderDeck() {
@@ -833,7 +833,7 @@ function flashCopied(btn) {
   setTimeout(() => { btn.classList.remove('done'); btn.textContent = old; }, 900);
 }
 
-/* ============ リンクを開く・手放す ============ */
+/* ============ リンクを開く・削除 ============ */
 function openLink(id) {
   const item = find('link', id);
   if (!item) return;
@@ -852,7 +852,7 @@ function letGo(id) {
   const deckKey = `${U.drawer}|${U.kind}`;
   const snapshot = letGoLink(id, deckKey);
   render();
-  toast(`手放しました：${title}`, { action: { label: '元に戻す', fn: () => { restoreLetGo(snapshot); render(); toast('元に戻しました'); } }, ms: 5000 });
+  toast(`削除しました：${title}`, { action: { label: '元に戻す', fn: () => { restoreLetGo(snapshot); render(); toast('元に戻しました'); } }, ms: 5000 });
 }
 
 /* ============ 詳細シート ============ */
@@ -860,7 +860,7 @@ function currentDeckMem() { return deck(U.drawer, U.kind).mem || {}; }
 function linkDetail(item) {
   const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0), pageDesc=visiblePageDescription(item);
   return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.src)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div><h2>${escapeHtml(v.title)}</h2>${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
-    <div class="d-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item)}<button class="btn" type="button" data-act="copyurl">URLをコピー</button><button class="btn" type="button" data-act="edit">編集</button><button class="btn" type="button" data-act="refetch">ページ情報を取り直す</button><button class="btn quiet" type="button" data-act="letgo">手放す</button></div>
+    <div class="d-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item)}<button class="btn" type="button" data-act="copyurl">URLをコピー</button><button class="btn" type="button" data-act="edit">編集</button><button class="btn" type="button" data-act="refetch">ページ情報を取り直す</button><button class="btn quiet" type="button" data-act="letgo">削除</button></div>
     <div class="d-sec"><h3>自分メモ</h3><p class="d-note ${item.note ? '' : 'none'}">${escapeHtml(item.note || '') || 'まだありません。編集から自分用のメモを残せます。'}</p></div>
     ${youtubeVideoId(item.url)?`<div class="d-sec"><h3>動画カルテ</h3>${videoCardHtml(item.video,item.url,{chapters:true})}</div>`:""}
     <div class="d-sec"><h3>${youtubeVideoId(item.url)?"投稿者の概要":"ページの説明"}</h3><p class="d-note ${pageDesc ? '' : 'none'}">${escapeHtml(pageDesc) || '有効な概要を取得できていません。「ページ情報を取り直す」で再取得できます。'}</p></div>

@@ -392,7 +392,7 @@ const checks = [
     assert.ok(deep.length && !deep.some(s => ['X', 'ショート'].includes(s.trim())), `じっくり: ${[...new Set(deep)].join(',')}`);
     await context.close();
   }),
-  check('P3', '手放す:束から消え、「元に戻す」で同じ位置に戻る', async b => {
+  check('P3', '削除:束から消え、「元に戻す」で同じ位置に戻る', async b => {
     const { page, context } = await open(b, PC);
     await page.locator('#deckNext').click();
     const id = await page.locator('#deckTrack .card.is-current').getAttribute('data-id');

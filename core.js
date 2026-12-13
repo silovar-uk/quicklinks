@@ -646,7 +646,7 @@ function markShown(id) {
   saveMK();
 }
 
-// 手放す:束は組み直さず、その1枚だけを抜く(位置を保つ)。deckKeyの束にidがあれば一緒に間引く
+// 削除:束は組み直さず、その1枚だけを抜く(位置を保つ)。deckKeyの束にidがあれば一緒に間引く
 function letGoLink(id, deckKey) {
   const idx = state.items.findIndex(item => item.id === id);
   if (idx < 0) return null;
