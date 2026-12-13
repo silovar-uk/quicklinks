@@ -1864,6 +1864,7 @@ function addFromHand() {
   $('linkSheet').classList.add('is-waiting');
   read.then(text => {
     if (!$('linkSheet').open || F.mode !== 'add' || $('fUrl').value.trim()) return; // 待つあいだに閉じた・自分で打ち始めた
+    if (window.QuickLinksJson?.receive(text)) return;
     const url = extractFirstUrl(text);
     if (url) { $('fUrl').value = url; acceptUrl(); }
     else if (String(text).trim()) toast('コピーした中にURLがありませんでした');
@@ -1900,6 +1901,7 @@ $('fUrl').addEventListener('paste', () => setTimeout(acceptUrl, 0));
 $('fPaste').addEventListener('click', async () => {
   try {
     const text = await navigator.clipboard.readText();
+    if (window.QuickLinksJson?.receive(text)) return;
     const m = extractFirstUrl(text);
     if (m) { $('fUrl').value = m; acceptUrl(); } else toast('クリップボードにURLがありませんでした');
   } catch { toast('ここでは読み取れません。URL欄に貼り付けてください'); }
