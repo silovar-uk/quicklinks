@@ -79,6 +79,7 @@
 <dialog id="linkSheet" class="bottom link-save-sheet" aria-labelledby="linkSheetTitle">
   <div class="sheet-head"><h2 id="linkSheetTitle" tabindex="-1" autofocus>リンクを保存</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
   <form class="sheet-body" id="linkForm" novalidate>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn" type="button" id="jsonLinkOpen">JSONで登録</button></div>
     <div class="slot" id="fSlot">
     <div class="field" id="fUrlField">
       <label class="lab" for="fUrl">URL</label>
@@ -125,6 +126,20 @@
     </div>
   </form>
   <div class="sheet-foot"><button class="btn" type="button" data-close>やめる</button><button class="btn primary" type="button" id="fSave">保存</button></div>
+</dialog>
+
+<dialog id="jsonLinkSheet" class="bottom" aria-labelledby="jsonLinkTitle">
+  <div class="sheet-head"><h2 id="jsonLinkTitle" tabindex="-1" autofocus>JSONでリンク登録</h2><button class="x" type="button" data-close aria-label="閉じる">×</button></div>
+  <div class="sheet-body">
+    <p>ChatGPTなどから受け取ったJSONを貼り付けます。認証が必要なページも、情報を取得しに行かず登録できます。</p>
+    <label class="lab" for="jsonLinkInput">リンクJSON（1件・複数件）</label>
+    <textarea id="jsonLinkInput" class="inp" style="min-height:160px;font-size:16px" spellcheck="false" autocapitalize="off" placeholder='{"url":"https://example.com/","title":"タイトル","projectName":"メモ","description":"ページの説明","note":"自分メモ","isFavorite":false}'></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" type="button" id="jsonLinkInspect">内容を確認</button><button class="btn" type="button" id="jsonLinkExample">形式をコピー</button></div>
+    <p id="jsonLinkStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></p>
+    <div id="jsonLinkPreview"></div>
+    <p style="font-size:12px">複数件は配列、または {"schemaVersion":"quicklinks-link-v1","links":[…]}。既存URLはスキップし、上書き・削除はしません。</p>
+  </div>
+  <div class="sheet-foot"><button class="btn" type="button" data-close>やめる</button><button class="btn primary" id="jsonLinkCommit" type="button" disabled>登録</button></div>
 </dialog>
 
 <dialog id="promptSheet" class="bottom" aria-labelledby="promptSheetTitle">
@@ -186,8 +201,9 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="./core.js?v=20261208-recovery-move-gpt-1"></script>
-<script src="./ui.js?v=20261208-bulk-search-1"></script>
+<script src="./ui.js?v=20261213-json-import-1"></script>
 <script src="./sync.js?v=20261208-recovery-move-gpt-1"></script>
 <script src="./thoughts.js?v=20261208-thought-fab-1"></script>
+<script src="./json-import.js?v=20261213-1"></script>
 </body>
 </html>
