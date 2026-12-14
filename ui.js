@@ -537,11 +537,12 @@ function renderLib() {
   sel.hidden = false;
   const name = U.drawer === 'ALL' ? 'ぜんぶ' : U.drawer === 'UNOPENED' ? 'まだ開いていない' : U.drawer === 'FAV' ? 'お気に入り' : U.drawer;
   const list = libList();
+  const recoveryBulk=U.drawer==='復元待ち（元URL未特定）'?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0"><button type="button" class="btn primary" data-recovery-batch>GPTで一括URL復元</button><span class="n">検索対象をまとめて出力・結果を一括入力</span></div>':'';
   $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
   $('libCount').textContent = `${list.length}件 / 全${state.items.filter(x=>!x.archived).length}件`;
   const opts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
   sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
-  if (!list.length) { $('lib').innerHTML = `<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
+  if (!list.length) { $('lib').innerHTML = recoveryBulk+`<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
     const groups = new Map();
     list.forEach(l => { const d = new Date(l.addedAt), k = `${d.getFullYear()}年${d.getMonth() + 1}月`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
@@ -549,6 +550,7 @@ function renderLib() {
   } else {
     $('lib').innerHTML = `<div class="grid" style="margin-top:12px">${list.map(l => itemHtml(l)).join('')}</div>`;
   }
+  if(recoveryBulk)$('lib').insertAdjacentHTML('afterbegin',recoveryBulk);
 }
 
 /* ============ プロンプト ============ */
