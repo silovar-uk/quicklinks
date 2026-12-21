@@ -1128,7 +1128,7 @@ function saveLabel() {
   if (isUncategorizedCategory(cat)) return '未分類に入れる';
   return `「${cat}」に入れる`;
 }
-function updateSaveButton() { $('fSave').disabled = !!F.saving; $('fSave').textContent = F.saving ? '投稿本文を取得中…' : saveLabel(); }
+function updateSaveButton() { $('fSave').disabled = !!(F.saving || F.refetching); $('fSave').textContent = F.refetching ? 'ページ情報を取得中…' : F.saving ? '投稿本文を取得中…' : saveLabel(); }
 function setCat(name) {
   F.cat = String(name || '').trim();
   linkPick.build(F.cat);
@@ -1193,7 +1193,7 @@ function renderSaveTargetCard() {
   $('fVideo').hidden=!youtubeVideoId(url);
   $('fVideo').innerHTML=videoCardHtml(F.video,url,{thumb:true});
 }
-function abortFetchController() { if (F.controller) { F.controller.abort(); F.controller = null; } F.pendingFetch = null; }
+function abortFetchController() { if (F.controller) { F.controller.abort(); F.controller = null; } F.pendingFetch = null; F.refetching = null; }
 function setStatus(kind, html) {
   const s = $('fStatus');
   s.hidden = false; s.className = 'status ' + kind; s.innerHTML = html; s.setAttribute('aria-busy', String(kind === 'busy'));
@@ -1253,45 +1253,79 @@ async function startFetch() {
   setStatus('ok', `<span class="grow">${fetched ? fetched + 'を取得しました。' : 'ページ情報を確認しました。'}自分メモは別に残せます。</span>`);
   return r;
 }
-// 編集シート・詳細シートの「ページ情報を取り直す」。結果は差分で出し、フォームに反映してから保存で確定する
+// A deliberate refresh updates the draft immediately. Only Save writes the
+// record; individual checkboxes can still restore the pre-refresh values.
 async function refetchInSheet() {
   const url = $('fUrl').value.trim();
   if (!/^https?:\/\//.test(url)) return;
   abortFetchController();
   F.controller = new AbortController();
   const seq = ++F.seq;
+  const lock = {};
+  F.refetching = lock;
+  F.refetchDiff = null;
+  F.got = null;
+  updateSaveButton();
   $('fDiff').hidden = true;
   setStatus('busy', `<span class="spin" aria-hidden="true"></span><span class="grow">ページ情報を取り直しています…</span>`);
-  let r;
-  try { r = await fetchPageMetadata(url, { signal: F.controller.signal, force: true }); }
-  catch { return; }
-  if (seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return;
-  if (!r.ok) {
-    if (r.reason === 'login') { setStatus('warn', `<span class="grow">${fetchFailureText('login')}いまの内容はそのまま残します。</span>`); return; }
-    if (F.id && r.reason !== 'rate') markFetchFailed(F.id);
-    setStatus('bad', `<span class="grow">${fetchFailureText(r.reason)}</span><button class="btn" type="button" id="fRetry">もう一度</button>`);
-    return;
+  try {
+    const r = await fetchPageMetadata(url, { signal: F.controller.signal, force: true });
+    if (seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return;
+    if (!r.ok) {
+      if (r.reason === 'login') { setStatus('warn', `<span class="grow">${fetchFailureText('login')}いまの内容はそのまま残します。</span>`); return; }
+      if (F.id && r.reason !== 'rate') markFetchFailed(F.id);
+      setStatus('bad', `<span class="grow">${fetchFailureText(r.reason)}</span><button class="btn" type="button" id="fRetry">もう一度</button>`);
+      return;
+    }
+    const cur = { title: $('fTitle').value, autoTitle:F.autoTitle, description: $('fDescription').value,
+      descriptionSource:F.descriptionSource, descriptionUpdatedAt:F.descriptionUpdatedAt, video:F.video };
+    const got = { ...r.data, title: r.data.title && !looksSuspicious({title:r.data.title}) ? r.data.title : '',
+      description:normalizeFetchedDescription(url,r.data.description),
+      video:r.data.video ? mergeVideoMetadata(cur.video,r.data.video,url) : null };
+    F.refetchDiff = {url,cur,got,fetchedAt:new Date().toISOString()};
+    F.got = got;
+    for (const field of ['title','description','video']) applyRefetchChoice(field,true);
+    $('fStatus').hidden = true;
+    showDiff({ heading: '取り直したページ情報', cur, got, titleDefault:true, autoApplied:true });
+  } catch (error) {
+    if (seq === F.seq && $('linkSheet').open && $('fUrl').value.trim() === url && !F.controller?.signal.aborted)
+      setStatus('bad', `<span class="grow">${fetchFailureText('network')}</span><button class="btn" type="button" id="fRetry">もう一度</button>`);
+  } finally {
+    if (F.refetching === lock) { F.refetching = null; updateSaveButton(); }
   }
-  $('fStatus').hidden = true;
-  const cur = { title: $('fTitle').value, description: $('fDescription').value, video:F.video };
-  F.got = r.data;
-  showDiff({ heading: '取り直したページ情報', cur, got: r.data, titleDefault: true });
 }
-function showDiff({ heading, cur, got, titleDefault }) {
+function applyRefetchChoice(field, checked) {
+  const draft = F.refetchDiff;
+  if (!draft || draft.url !== $('fUrl').value.trim()) return;
+  const {cur,got,fetchedAt} = draft;
+  // A failed or partial fetch must not clear existing fields.
+  if (field === 'title' && got.title && got.title !== cur.title) {
+    $('fTitle').value = checked ? got.title : cur.title;
+    F.autoTitle = checked ? got.title : cur.autoTitle;
+  } else if (field === 'description' && got.description && got.description !== cur.description) {
+    if (checked) setDescriptionField(got.description,got.descriptionSource || got.source || got.provider || '',fetchedAt);
+    else setDescriptionField(cur.description,cur.descriptionSource,cur.descriptionUpdatedAt);
+  } else if (field === 'video' && got.video && JSON.stringify(got.video) !== JSON.stringify(cur.video||null)) {
+    F.video = checked ? got.video : cur.video;
+  }
+  renderSaveTargetCard();
+}
+function showDiff({ heading, cur, got, titleDefault, autoApplied = false }) {
   const d = $('fDiff');
   d.hidden = false;
-  d.innerHTML = diffHtml(cur, got, { heading, titleDefault });
+  d.innerHTML = diffHtml(cur, got, { heading, titleDefault, autoApplied });
 }
-function diffHtml(cur, got, { heading, titleDefault }) {
+function diffHtml(cur, got, { heading, titleDefault, autoApplied = false }) {
   const t = got.title && got.title !== cur.title;
   const d = got.description && got.description !== cur.description;
   const video = got.video && JSON.stringify(got.video)!==JSON.stringify(cur.video||null);
   if (!t && !d && !video) return `<h3>${escapeHtml(heading)}</h3><p class="diff-note">いまの内容と同じでした。</p>`;
   return `<h3>${escapeHtml(heading)}</h3>` +
-    (t ? `<div class="diff-item"><label><input type="checkbox" id="dTitle" ${titleDefault ? 'checked' : ''}><span><b>タイトル</b>を「${escapeHtml(got.title)}」にする</span></label><span class="was">いま：<s>${escapeHtml(cur.title || '(空)')}</s></span></div>` : '') +
-    (d ? `<div class="diff-item"><label><input type="checkbox" id="dDescription" checked><span><b>ページの説明</b>を更新する</span></label><span class="was">取得：${escapeHtml(got.description)}</span>${cur.description ? `<span class="was">いま：<s>${escapeHtml(cur.description)}</s></span>` : ''}</div>` : '') +
+    (autoApplied ? '<p class="diff-note">フォームに反映済みです。保存で確定します。チェックを外すとその項目を元に戻せます。</p>' : '') +
+    (t ? `<div class="diff-item"><label><input type="checkbox" id="dTitle" ${titleDefault ? 'checked' : ''}><span><b>タイトル</b>を「${escapeHtml(got.title)}」にする</span></label><span class="was">${autoApplied ? '変更前' : 'いま'}：<s>${escapeHtml(cur.title || '(空)')}</s></span></div>` : '') +
+    (d ? `<div class="diff-item"><label><input type="checkbox" id="dDescription" checked><span><b>ページの説明</b>を更新する</span></label><span class="was">取得：${escapeHtml(got.description)}</span>${cur.description ? `<span class="was">${autoApplied ? '変更前' : 'いま'}：<s>${escapeHtml(cur.description)}</s></span>` : ''}</div>` : '') +
     (video?`<div class="diff-item"><label><input type="checkbox" id="dVideo" checked><span><b>動画情報</b>を更新する</span></label></div>`:"")+
-    `<div class="m-row"><button class="btn primary" type="button" id="dApply">フォームに反映</button><span class="diff-note">自分メモは変更しません。保存するまで確定しません</span></div>`;
+    (autoApplied ? '<p class="diff-note">自分メモは変更しません。</p>' : `<div class="m-row"><button class="btn primary" type="button" id="dApply">フォームに反映</button><span class="diff-note">自分メモは変更しません。保存するまで確定しません</span></div>`);
 }
 function applyDiff() {
   const g = F.got;
@@ -1320,7 +1354,7 @@ function handleBookmarklet(bm) {
   showDiff({ heading: 'このページの内容で更新', cur: { title: dup.title, description: dup.description || '' }, got: F.got, titleDefault: looksPlaceholder(dup.title, dup.url) });
 }
 function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCat = null } = {}) {
-  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '', saving:null, autoTitle:'', filing:false });
+  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '', saving:null, refetching:null, refetchDiff:null, got:null, autoTitle:'', filing:false });
   abortFetchController();
   const it = id ? find('link', id) : null;
   F.video=normalizeVideo(it?.video,it?.url);
@@ -1396,7 +1430,7 @@ function drawerShortlist() {
   return [...new Set([...recentCats().filter(ok), ...moodCounts().map(([name]) => name).filter(ok), ...(state.projects || []).filter(ok)])].slice(0, 12);
 }
 async function saveLink() {
-  if (F.saving) return;
+  if (F.saving || F.refetching) return;
   const inputUrl = $('fUrl').value.trim();
   const url = /^https?:\/\//.test(inputUrl) ? normalizeQuickUrl(inputUrl) : inputUrl;
   if (!/^https?:\/\//.test(url)) { $('fUrlField').hidden = false; $('fUrlError').hidden = false; renderSaveTargetCard(); $('fUrl').focus(); return; }
@@ -1949,7 +1983,7 @@ function acceptUrl() {
   }
   checkDup(); renderSaveTargetCard(); if (F.mode === 'add') startFetch();
 }
-$('fUrl').addEventListener('input', () => { $('fUrlError').hidden = true; renderSaveTargetCard(); });
+$('fUrl').addEventListener('input', () => { $('fUrlError').hidden = true; if (F.refetchDiff && F.refetchDiff.url !== $('fUrl').value.trim()) { F.refetchDiff = null; $('fDiff').hidden = true; } renderSaveTargetCard(); });
 $('fUrl').addEventListener('change', acceptUrl);
 $('fUrl').addEventListener('paste', () => setTimeout(acceptUrl, 0));
 $('fPaste').addEventListener('click', async () => {
@@ -1962,6 +1996,10 @@ $('fPaste').addEventListener('click', async () => {
 });
 // スマホのURL欄は「完了」キー。押したらキーボードを閉じて引き出しを見せる(閉じるとchangeが走り、重複の確認と取得が始まる)
 $('fUrl').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && hand()) { e.preventDefault(); e.target.blur(); } });
+$('fDiff').addEventListener('change', e => {
+  const fields = {dTitle:'title',dDescription:'description',dVideo:'video'};
+  if (F.refetchDiff && fields[e.target.id]) applyRefetchChoice(fields[e.target.id],e.target.checked);
+});
 $('fSave').addEventListener('click', saveLink);
 $('fDetailsToggle').addEventListener('click', () => setDetailsOpen($('fDetailsToggle').getAttribute('aria-expanded') !== 'true'));
 $('fUrlEdit').addEventListener('click', () => { $('fUrlField').hidden = false; renderSaveTargetCard(); $('fUrl').focus(); });

@@ -301,10 +301,19 @@ async function testXNewSaveAndRefetch(browser) {
     assert.equal(officialCalls,1);
     assert.equal(publicCalls,1);
     await page.evaluate(id=>{openLinkSheet({mode:'edit',id});void refetchInSheet();},saved.id);
-    await page.locator('#dApply').waitFor({state:'visible'});
+    await page.locator('#dTitle').waitFor({state:'visible'});
     assert(await page.locator('#dTitle').isChecked(),'refetch selects the title even when the old one is valid');
     assert(await page.locator('#dDescription').isChecked(),'refetch selects the body');
-    await page.locator('#dApply').click();
+    assert.equal(await page.locator('#dApply').count(),0,'no separate apply step');
+    assert.match(await page.locator('#fTitle').inputValue(),/再取得で更新した投稿の本文/);
+    assert.equal(await page.locator('#fDescription').inputValue(),updatedBody);
+    assert.equal((await readLinks(page))[0].description,originalBody,'draft is not yet saved');
+    await page.locator('#dTitle').uncheck();
+    assert.equal(await page.locator('#fTitle').inputValue(),saved.title);
+    await page.locator('#dTitle').check();
+    await page.locator('#dDescription').uncheck();
+    assert.equal(await page.locator('#fDescription').inputValue(),originalBody);
+    await page.locator('#dDescription').check();
     await page.locator('#fSave').click();
     await page.waitForFunction(body=>{
       const [saved]=JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')||'{}').items||[];
