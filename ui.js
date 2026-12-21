@@ -339,6 +339,11 @@ function quickSaveUrl(rawUrl, projectName = '未分類') {
     return dup;
   }
 
+  if (xPostIdentity(url)) {
+    openLinkSheet({url,initialCat:projectName});
+    void saveLink();
+    return null;
+  }
   const now = new Date().toISOString();
   const item = {
     id: uid('link'),
@@ -365,7 +370,7 @@ function quickSaveUrl(rawUrl, projectName = '未分類') {
   state.projects = normalizeProjects(state.projects, state.items);
   save();
   focusSavedItem(item.id);
-  setTimeout(() => enrichSavedLink(item.id), 0);
+  void enrichSavedLink(item.id);
   const later = isUncategorizedCategory(projectName);
   toast(later ? 'いったん未分類に保存しました' : born ? `新しい引き出し「${projectName}」に入れました` : `「${projectName}」に入れました`, { action: { label: later ? '引き出しを選ぶ' : '変える', fn: () => openRefile(item.id) }, ms: 5000 });
   return item;
@@ -713,7 +718,7 @@ async function startCareRun() {
     const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt, video: item.video || null };
     let changedTitle = false, changedDescription = false;
     if (looksPlaceholder(item.title, item.url) && r.data.title) { item.title = r.data.title; changedTitle = true; }
-    if ((needsDescriptionRepair(item.description, item.title) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
+    if ((needsLinkDescriptionRepair(item) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
       item.description = r.data.description;
       item.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
       item.descriptionUpdatedAt = new Date().toISOString();
@@ -893,7 +898,7 @@ async function refetchQuiet(item) {
   catch { toast('取り直せませんでした'); return; }
   if (!r.ok) { if (r.reason !== 'login') markFetchFailed(item.id); toast(fetchFailureText(r.reason)); return; }
   let changed = false;
-  if ((needsDescriptionRepair(item.description, item.title) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
+  if ((needsLinkDescriptionRepair(item) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
     item.description = r.data.description;
     item.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
     item.descriptionUpdatedAt = new Date().toISOString();
@@ -1123,7 +1128,7 @@ function saveLabel() {
   if (isUncategorizedCategory(cat)) return '未分類に入れる';
   return `「${cat}」に入れる`;
 }
-function updateSaveButton() { $('fSave').textContent = saveLabel(); }
+function updateSaveButton() { $('fSave').disabled = !!F.saving; $('fSave').textContent = F.saving ? '投稿本文を取得中…' : saveLabel(); }
 function setCat(name) {
   F.cat = String(name || '').trim();
   linkPick.build(F.cat);
@@ -1132,7 +1137,7 @@ function setCat(name) {
 // スマホの新規:押した引き出しへページの札を飛び込ませて、そのまま保存する。数はひとつ増やして見せる。
 // 保存済みのURLなら、新しく足さずに、その引き出しへ掛け替える
 async function fileInto(name, tile) {
-  if (F.filing) return; // 二度押し・飛んでいるあいだの別の札では、入れ先を変えない
+  if (F.filing || F.saving) return; // 二度押し・取得中・飛んでいるあいだでは入れ先を変えない
   F.filing = true;
   F.cat = name;
   const n = tile?.querySelector('.n');
@@ -1182,12 +1187,13 @@ function renderSaveTargetCard() {
   $('fUrlEdit').hidden = !$('fUrlField').hidden;
   if (!ok) return;
   $('fPageKicker').textContent = `${sourceOf(url).src}・${hostOf(url) || url}`;
-  $('fPageTitle').textContent = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
+  const rawTitle = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
+  $('fPageTitle').textContent = xPostIdentity(url) ? view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource}).title : rawTitle;
   $('fPageUrl').textContent = url;
   $('fVideo').hidden=!youtubeVideoId(url);
   $('fVideo').innerHTML=videoCardHtml(F.video,url,{thumb:true});
 }
-function abortFetchController() { if (F.controller) { F.controller.abort(); F.controller = null; } }
+function abortFetchController() { if (F.controller) { F.controller.abort(); F.controller = null; } F.pendingFetch = null; }
 function setStatus(kind, html) {
   const s = $('fStatus');
   s.hidden = false; s.className = 'status ' + kind; s.innerHTML = html; s.setAttribute('aria-busy', String(kind === 'busy'));
@@ -1197,6 +1203,7 @@ function setDescriptionField(value, source = '', updatedAt) {
   $('fDescription').value = text;
   $('fDescriptionField').hidden = !text;
   F.descriptionSource = text ? String(source || '') : '';
+  F.descriptionUrl = text ? $('fUrl').value.trim() : '';
   F.descriptionUpdatedAt = text ? (updatedAt === undefined ? new Date().toISOString() : updatedAt) : null;
 }
 function checkDup() {
@@ -1212,16 +1219,21 @@ async function startFetch() {
   if (!/^https?:\/\//.test(url)) return;
   // テキスト欄からフォーカスが外れると、値が変わっていなくてもブラウザがchangeを再送ることがある。
   // 同じURLでの取り直しはここで止める(取得中に二重で始めない)
-  if (url === F.lastUrl) return;
+  if (url === F.lastUrl) return F.pendingFetch?.promise;
+  if (F.mode === 'add' && F.lastUrl && F.lastUrl !== url) {
+    if (F.autoTitle && $('fTitle').value === F.autoTitle) $('fTitle').value = '';
+    F.autoTitle = ''; setDescriptionField('');
+  }
   F.lastUrl = url;
   abortFetchController();
   F.controller = new AbortController();
   const seq = ++F.seq;
   setStatus('busy', `<span class="spin" aria-hidden="true"></span><span class="grow">ページ情報を取得しています…（待たずに保存できます）</span>`);
-  let r;
-  try { r = await fetchPageMetadata(url, { signal: F.controller.signal }); }
-  catch { return; } // 中止された(シートを閉じた・開き直した)
-  if (seq !== F.seq || !$('linkSheet').open) return;
+  const task = {url, controller:F.controller, promise:fetchPageMetadata(url, {signal:F.controller.signal}).catch(() => null)};
+  F.pendingFetch = task;
+  const r = await task.promise;
+  if (!r || seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return r;
+
   if (!r.ok) {
     if (r.reason === 'login') { if (!$('fTitle').value) $('fTitle').value = hostOf(url); setStatus('warn', `<span class="grow">${fetchFailureText('login')}</span>`); return; }
     // 枠切れでも無料枠不要な経路の再試行は可能。明示的な再試行操作は残す。
@@ -1231,14 +1243,15 @@ async function startFetch() {
   const articleSource = r.data.source === 'article-catalog';
   const bookmarkletTitle = F.bm && $('fTitle').value === F.bm.title;
   const bookmarkletDescription = F.bm && $('fDescription').value === F.bm.description;
-  const filledTitle = (!$('fTitle').value || looksPlaceholder($('fTitle').value, url) || (articleSource && bookmarkletTitle)) && !!r.data.title;
-  const filledDescription = (needsDescriptionRepair($('fDescription').value, $('fTitle').value) || (articleSource && bookmarkletDescription)) && !!r.data.description;
+  const filledTitle = (!$('fTitle').value || looksPlaceholder($('fTitle').value, url) || ((articleSource || isVerifiedXPostDescription(r.data)) && bookmarkletTitle)) && !!r.data.title;
+  const filledDescription = (isVerifiedXPostDescription(r.data) || needsDescriptionRepair($('fDescription').value, $('fTitle').value) || (articleSource && bookmarkletDescription)) && !!r.data.description;
   F.video=mergeVideoMetadata(F.video,r.data.video,url);
-  if (filledTitle) $('fTitle').value = r.data.title;
+  if (filledTitle) { $('fTitle').value = r.data.title; F.autoTitle = r.data.title; }
   if (filledDescription) setDescriptionField(r.data.description, r.data.descriptionSource || r.data.source || r.data.provider || '');
   renderSaveTargetCard();
   const fetched = [filledTitle && 'タイトル', filledDescription && 'ページの説明'].filter(Boolean).join('と');
   setStatus('ok', `<span class="grow">${fetched ? fetched + 'を取得しました。' : 'ページ情報を確認しました。'}自分メモは別に残せます。</span>`);
+  return r;
 }
 // 編集シート・詳細シートの「ページ情報を取り直す」。結果は差分で出し、フォームに反映してから保存で確定する
 async function refetchInSheet() {
@@ -1252,7 +1265,7 @@ async function refetchInSheet() {
   let r;
   try { r = await fetchPageMetadata(url, { signal: F.controller.signal, force: true }); }
   catch { return; }
-  if (seq !== F.seq || !$('linkSheet').open) return;
+  if (seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return;
   if (!r.ok) {
     if (r.reason === 'login') { setStatus('warn', `<span class="grow">${fetchFailureText('login')}いまの内容はそのまま残します。</span>`); return; }
     if (F.id && r.reason !== 'rate') markFetchFailed(F.id);
@@ -1262,7 +1275,7 @@ async function refetchInSheet() {
   $('fStatus').hidden = true;
   const cur = { title: $('fTitle').value, description: $('fDescription').value, video:F.video };
   F.got = r.data;
-  showDiff({ heading: '取り直したページ情報', cur, got: r.data, titleDefault: looksPlaceholder(cur.title, url) });
+  showDiff({ heading: '取り直したページ情報', cur, got: r.data, titleDefault: true });
 }
 function showDiff({ heading, cur, got, titleDefault }) {
   const d = $('fDiff');
@@ -1293,7 +1306,7 @@ function applyDiff() {
 function handleBookmarklet(bm) {
   const dup = state.items.find(i => canonicalUrl(i.url) === canonicalUrl(bm.url));
   if (!dup) {
-    $('fTitle').value = bm.title;
+    $('fTitle').value = bm.title; F.autoTitle = bm.title;
     setDescriptionField(normalizeFetchedDescription(bm.url, bm.description), 'bookmarklet');
     setStatus('ok', '<span class="grow">表示中のページからタイトルと説明を受け取りました。自分メモは別に残せます。</span>');
     return;
@@ -1307,7 +1320,7 @@ function handleBookmarklet(bm) {
   showDiff({ heading: 'このページの内容で更新', cur: { title: dup.title, description: dup.description || '' }, got: F.got, titleDefault: looksPlaceholder(dup.title, dup.url) });
 }
 function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCat = null } = {}) {
-  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '' });
+  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '', saving:null, autoTitle:'', filing:false });
   abortFetchController();
   const it = id ? find('link', id) : null;
   F.video=normalizeVideo(it?.video,it?.url);
@@ -1332,7 +1345,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   if (bm) {
     handleBookmarklet(bm);
     // Older shortcuts may send generic site metadata. Resolve known articles by ID.
-    if (myEssaysArticleRoute(bm.url) || needsDescriptionRepair(bm.description, bm.title)) {
+    if (xPostIdentity(bm.url) || myEssaysArticleRoute(bm.url) || needsDescriptionRepair(bm.description, bm.title)) {
       if (F.mode === 'edit') refetchInSheet();
       else startFetch();
     }
@@ -1341,25 +1354,28 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   // スマホではキーボードを呼ばない(貼るボタンと引き出しを押すだけで済む。打つ欄は、押したときだけキーボードを出す)
   if (!hand()) $(mode === 'add' && !url && !bm ? 'fUrl' : 'fCat').focus();
 }
-async function enrichSavedLink(id) {
+async function enrichSavedLink(id, pending = null, autoTitle = '') {
   const item = find('link', id);
   if (!item || item.archived) return;
-  if (!needsVideoRepair(item) && !looksPlaceholder(item.title, item.url) && !needsDescriptionRepair(item.description, item.title) && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
+  if (!needsVideoRepair(item) && !looksPlaceholder(item.title, item.url) && !needsLinkDescriptionRepair(item) && (!myEssaysArticleRoute(item.url) || item.descriptionSource === 'article-catalog')) return;
 
+  const requestUrl = item.url;
   let r;
-  try { r = await fetchPageMetadata(item.url); }
-  catch { return; }
-  if (!r.ok) return;
+  try {
+    r = pending ? await pending : null;
+    if (!r?.ok) r = await fetchPageMetadata(requestUrl);
+  } catch { return; }
+  if (!r?.ok) return;
 
   const latest = find('link', id);
-  if (!latest || latest.archived || latest.url !== item.url) return;
+  if (!latest || latest.archived || latest.url !== requestUrl) return;
 
   let changed = false;
-  if (looksPlaceholder(latest.title, latest.url) && r.data.title && !looksSuspicious(r.data)) {
+  if ((looksPlaceholder(latest.title, latest.url) || (isVerifiedXPostDescription(r.data) && autoTitle && latest.title === autoTitle)) && r.data.title && latest.title !== r.data.title && !looksSuspicious(r.data)) {
     latest.title = r.data.title;
     changed = true;
   }
-  if ((needsDescriptionRepair(latest.description, latest.title) || (r.data.source === 'article-catalog' && latest.descriptionSource !== 'article-catalog')) && r.data.description) {
+  if ((needsLinkDescriptionRepair(latest) || (r.data.source === 'article-catalog' && latest.descriptionSource !== 'article-catalog')) && r.data.description) {
     latest.description = r.data.description;
     latest.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
     latest.descriptionUpdatedAt = new Date().toISOString();
@@ -1371,6 +1387,7 @@ async function enrichSavedLink(id) {
   latest.updatedAt = new Date().toISOString();
   save();
   render();
+  if (isVerifiedXPostDescription(r.data)) toast('投稿のタイトルと本文を取得しました');
 }
 
 // 手元の一行にURLを貼ったときに並べる引き出し(最近・件数の多い順。未分類は別の札で出す)
@@ -1378,7 +1395,8 @@ function drawerShortlist() {
   const ok = name => !isUncategorizedCategory(name) && !isCategoryBlank(name);
   return [...new Set([...recentCats().filter(ok), ...moodCounts().map(([name]) => name).filter(ok), ...(state.projects || []).filter(ok)])].slice(0, 12);
 }
-function saveLink() {
+async function saveLink() {
+  if (F.saving) return;
   const inputUrl = $('fUrl').value.trim();
   const url = /^https?:\/\//.test(inputUrl) ? normalizeQuickUrl(inputUrl) : inputUrl;
   if (!/^https?:\/\//.test(url)) { $('fUrlField').hidden = false; $('fUrlError').hidden = false; renderSaveTargetCard(); $('fUrl').focus(); return; }
@@ -1386,6 +1404,29 @@ function saveLink() {
   if (linkPick.pending()) linkPick.pick(linkPick.pending());
   if (isCategoryBlank(F.cat)) { askForCat(); return; }
   if (F.mode === 'add' && findDuplicate(url)) { checkDup(); toast('保存済みのURLです。既存のリンクを編集してください'); return; }
+  const addX = F.mode === 'add' && !!xPostIdentity(url);
+  if (addX && F.descriptionUrl && F.descriptionUrl !== inputUrl) {
+    if (F.autoTitle && $('fTitle').value === F.autoTitle) $('fTitle').value = '';
+    F.autoTitle = ''; setDescriptionField('');
+  }
+  if (addX && (F.descriptionUrl !== inputUrl || !isVerifiedXPostDescription({url,description:$('fDescription').value,descriptionSource:F.descriptionSource}))) {
+    const lock = {};
+    F.saving = lock;
+    updateSaveButton();
+    startFetch();
+    const task = F.pendingFetch;
+    const seq = F.seq;
+    let timer;
+    try {
+      // Give the fast public-post sources a bounded chance to populate BOTH
+      // fields before closing. A slow request is handed to the saved link below.
+      if (task) await Promise.race([task.promise, new Promise(resolve => {timer = setTimeout(resolve,6500);})]);
+    } finally { clearTimeout(timer); }
+    if (F.saving !== lock) return;
+    F.saving = null;
+    updateSaveButton();
+    if (F.seq !== seq || !$('linkSheet').open || $('fUrl').value.trim() !== inputUrl) return;
+  }
   const born = isNewDrawer(F.cat);
   if (born) markBorn(F.cat);
   const proposedTitle = $('fTitle').value.trim();
@@ -1400,6 +1441,9 @@ function saveLink() {
     state.items.unshift(item);
   }
   state.projects = normalizeProjects(state.projects, state.items);
+  const pending = addX && F.pendingFetch && F.pendingFetch.url === inputUrl ? F.pendingFetch.promise : null;
+  const autoTitle = F.autoTitle;
+  if (pending) { F.controller = null; F.pendingFetch = null; } // keep the request alive after the sheet closes
   abortFetchController();
   closeSheet($('linkSheet'));
   U.query = ''; $('searchInput').value = '';
@@ -1409,12 +1453,13 @@ function saveLink() {
     if (F.mode !== 'edit') { U.drawer = 'ALL'; U.kind = 'all'; }
   }
   save(); keepPlace(render);
-  if (F.mode !== 'edit' && (needsVideoRepair(item) || looksPlaceholder(item.title, item.url) || !item.description)) {
-    setTimeout(() => enrichSavedLink(item.id), 0);
+  if (F.mode !== 'edit' && (needsVideoRepair(item) || looksPlaceholder(item.title, item.url) || needsLinkDescriptionRepair(item))) {
+    void enrichSavedLink(item.id, pending, autoTitle);
   }
   const el = $('item-' + item.id);
   if (el) { if (!hand()) el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); }
   if (F.mode === 'edit') toast('保存しました');
+  else if (addX && needsLinkDescriptionRepair(item)) toast('リンクを保存しました。投稿本文を取得しています', { action: {label:'取り直す',fn:()=>detailAction('refetch','link',item.id)}, ms:6000 });
   else toast(born ? `新しい引き出し「${projectName}」に入れました` : `「${projectName}」に入れました`, { action: { label: '変える', fn: () => openRefile(item.id) }, ms: 5000 });
 }
 
@@ -1765,7 +1810,7 @@ document.addEventListener('click', e => {
     const id = card.dataset.id, idx = Number(card.dataset.index);
     if (t.closest('[data-open]')) { setPos(idx); return; }
     if (t.closest('[data-letgo]')) { letGo(id); return; }
-    if (t.closest('[data-refetch]')) { const item = find('link', id); if (item) refetchQuiet(item); return; }
+    if (t.closest('[data-refetch]')) { detailAction('refetch','link',id); return; }
     if (t.closest('[data-more]')) { openDetail('link', id); return; }
     const mk = deck(U.drawer, U.kind);
     if ((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) !== idx) setPos(idx);
@@ -1920,7 +1965,7 @@ $('fUrl').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isCompo
 $('fSave').addEventListener('click', saveLink);
 $('fDetailsToggle').addEventListener('click', () => setDetailsOpen($('fDetailsToggle').getAttribute('aria-expanded') !== 'true'));
 $('fUrlEdit').addEventListener('click', () => { $('fUrlField').hidden = false; renderSaveTargetCard(); $('fUrl').focus(); });
-$('fTitle').addEventListener('input', renderSaveTargetCard);
+$('fTitle').addEventListener('input', () => { F.autoTitle = ''; renderSaveTargetCard(); });
 $('linkForm').addEventListener('submit', e => e.preventDefault());
 // closeイベントは非同期に届く。開き直した後に前の回のcloseが届いても、新しい回の取得は止めない
 $('linkSheet').addEventListener('close', () => { if (!$('linkSheet').open) abortFetchController(); });

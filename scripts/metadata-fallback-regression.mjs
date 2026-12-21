@@ -254,13 +254,68 @@ async function testXPostRepair(browser) {
     }, expected, {timeout:20000});
     const [saved] = await readLinks(page);
     assert.equal(saved.url, sharedUrl);
-    assert.equal(saved.title, 'Example (@example) on X');
+    assert.equal(saved.title, 'Example (@example) on X: "投稿の本文です。 次の段落 & 内容。"');
     assert.equal(saved.descriptionSource, 'x-oembed-post');
     assert.equal(saved.note, 'Keep personal note 0');
     assert.equal(embedCalls, 1);
     assert.equal(workerCalls, 0);
     return 'PASS';
   } finally { await context.close(); }
+}
+
+async function testXNewSaveAndRefetch(browser) {
+  const context = await browser.newContext({viewport:{width:390,height:844}, reducedMotion:'reduce'});
+  const page = await context.newPage();
+  const postUrl = 'https://x.com/example/status/444';
+  const sharedUrl = postUrl+'?a=share&s=46';
+  const originalBody = '新規追加で取得する投稿本文。';
+  const updatedBody = '再取得で更新した投稿の本文。';
+  let officialCalls=0, publicCalls=0;
+  try {
+    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await page.route('https://publish.x.com/oembed?**', async route => {
+      officialCalls++;
+      assert.equal(new URL(route.request().url()).searchParams.get('url'),postUrl);
+      // Simulate the mobile-browser failure of the primary endpoint.
+      return route.abort('failed');
+    });
+    await page.route('https://api.fxtwitter.com/**', async route => {
+      publicCalls++;
+      assert.equal(route.request().url(),'https://api.fxtwitter.com/example/status/444');
+      const body = publicCalls === 1 ? originalBody : updatedBody;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      return route.fulfill({status:200,headers:{'content-type':'application/json','access-control-allow-origin':'*'},
+        body:JSON.stringify({code:200,tweet:{id:'444',url:postUrl,text:body,author:{name:'Example',protected:false}}})});
+    });
+    // Save before either provider returns. The save flow must not cancel it.
+    await page.evaluate(url=>{openLinkSheet({url,initialCat:'未分類'});$('fNote').value='自分メモ';void saveLink();},sharedUrl);
+    await page.waitForFunction(body=>{
+      const saved=JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')||'{}').items||[];
+      return saved.length===1 && saved[0].description===body;
+    },originalBody,{timeout:15000});
+    const [saved] = await readLinks(page);
+    assert.equal(saved.url,sharedUrl);
+    assert.match(saved.title,/新規追加で取得する投稿本文/);
+    assert.equal(saved.descriptionSource,'x-fxtwitter-post');
+    assert.equal(saved.note,'自分メモ');
+    assert.equal(officialCalls,1);
+    assert.equal(publicCalls,1);
+    await page.evaluate(id=>{openLinkSheet({mode:'edit',id});void refetchInSheet();},saved.id);
+    await page.locator('#dApply').waitFor({state:'visible'});
+    assert(await page.locator('#dTitle').isChecked(),'refetch selects the title even when the old one is valid');
+    assert(await page.locator('#dDescription').isChecked(),'refetch selects the body');
+    await page.locator('#dApply').click();
+    await page.locator('#fSave').click();
+    await page.waitForFunction(body=>{
+      const [saved]=JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')||'{}').items||[];
+      return saved && saved.description===body && saved.title.includes(body);
+    },updatedBody);
+    const [updated]=await readLinks(page);
+    assert.equal(updated.note,'自分メモ');
+    assert.equal(updated.url,sharedUrl);
+    assert.equal(publicCalls,2);
+    return 'PASS';
+  } finally {await context.close();}
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -272,6 +327,7 @@ try {
     sevenDayCompleteCache: await testCompleteMetadataCache(browser),
     readerFallbackAfterWorker404: await testReaderGetsRealMetadata(browser),
     xPostBodyRepair: await testXPostRepair(browser),
+    xNewSaveAndRefetch: await testXNewSaveAndRefetch(browser),
   };
   console.log(JSON.stringify({ metadataFallbackRegression: 'PASS', results }, null, 2));
 } finally { await browser.close(); }

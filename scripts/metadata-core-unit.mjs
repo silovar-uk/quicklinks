@@ -9,8 +9,9 @@ store.set('quick-links-refetch-v1', JSON.stringify({
   day, used: 20, blockedUntil: null, queue: ['persisted-id'], pos: 0, batch: null, failed: {},
 }));
 
-let resolverCalls = 0, microlinkCalls = 0, readerCalls = 0, bundledCalls = 0, xEmbedCalls = 0;
+let resolverCalls = 0, microlinkCalls = 0, readerCalls = 0, bundledCalls = 0, xEmbedCalls = 0, xPublicCalls = 0;
 const xUrl = 'https://x.com/example/status/1234567890';
+const alternateXUrl = 'https://x.com/example/status/333';
 const xError = "JavaScript is not available. We’ve detected that JavaScript is disabled in this browser. Please enable JavaScript or switch to a supported browser to continue using x.com.";
 const xFixtureHtml = '<blockquote class="twitter-tweet"><p>実際の本文です。<br>続きの文章です。 <a href="https://t.co/example">pic.twitter.com/example</a></p>— Example</blockquote>';
 // Node's VM has no DOMParser; the browser regression uses the real DOM. This
@@ -39,8 +40,13 @@ const fakeFetch = async rawUrl => {
     if (endpoint.searchParams.get('url') === xUrl) {
       return Response.json({url:xUrl, author_name:'Example', html:xFixtureHtml});
     }
-    assert.equal(endpoint.searchParams.get('url'), 'https://x.com/example/status/222');
+    assert(['https://x.com/example/status/222',alternateXUrl].includes(endpoint.searchParams.get('url')));
     return new Response('Unavailable', {status:404});
+  }
+  if (url.startsWith('https://api.fxtwitter.com/')) {
+    xPublicCalls++;
+    if (url === 'https://api.fxtwitter.com/example/status/333') return Response.json({code:200,tweet:{id:'333',url:alternateXUrl,text:'別経路から取得した投稿本文。',author:{name:'Example',protected:false}}});
+    return new Response('Unavailable',{status:404});
   }
   if (url === './metadata-cache/n6c5e0426eb7b.json') {
     bundledCalls++;
@@ -181,7 +187,7 @@ assert.equal(xResult.status, 'complete');
 assert.equal(xResult.data.url, sharedXUrl, 'the saved URL is preserved');
 assert.equal(xResult.data.description, '実際の本文です。 続きの文章です。');
 assert.equal(xResult.data.descriptionSource, 'x-oembed-post');
-assert.equal(xResult.data.title, 'Example (@example) on X');
+assert.equal(xResult.data.title, 'Example (@example) on X: "実際の本文です。 続きの文章です。"');
 assert.equal(api('view')({url:sharedXUrl, ...xResult.data}).title, xResult.data.description);
 assert.equal(resolverCalls, beforeXResolver, 'X oEmbed succeeds before generic metadata');
 assert.equal(xEmbedCalls, 1);
@@ -201,9 +207,97 @@ api('resolverUnavailableUntil = 0');
 const blockedX = await api('fetchPageMetadata')('https://x.com/example/status/222', {bulk:true});
 assert.equal(blockedX.status, 'unavailable', 'error text from generic fallback is not saved as post text');
 assert.equal(xEmbedCalls, 2);
+const fallbackResult = await api('fetchPageMetadata')(alternateXUrl+'?s=46&a=share');
+assert.equal(fallbackResult.status,'complete');
+assert.equal(fallbackResult.data.descriptionSource,'x-fxtwitter-post');
+assert.equal(fallbackResult.data.description,'別経路から取得した投稿本文。');
+assert.match(fallbackResult.data.title,/別経路から取得した投稿本文/);
+assert.equal(xPublicCalls,2);
+assert.equal(resolverCalls,beforeXResolver,'unverified generic metadata is not used for a public post');
+assert.equal(api('parseXPublicPostMetadata')({code:200,tweet:{id:'999',url:alternateXUrl,text:'wrong',author:{name:'Example'}}},alternateXUrl),null);
+assert.equal(api('parseXPublicPostMetadata')({code:200,tweet:{id:'333',url:alternateXUrl,text:'private',author:{protected:true}}},alternateXUrl),null);
+assert.equal(api('looksPlaceholder')('Example (@example) on X',alternateXUrl),true);
 
 api("RF.day = '2000-01-01'; RF.used = 20; RF.blockedUntil = null;");
 assert.equal(api('refetchBlocked()'), false);
 assert.equal(api('RF.used'), 0, 'budget resets at local midnight without reload');
 assert.equal(api('RF.queue.length'), 1, 'queued work survives a day change');
+// Test the actual new-save and refetch functions with a minimal UI harness.
+// The independent browser regression covers the real form, dialog and DOM.
+const ui = fs.readFileSync(new URL('../ui.js', import.meta.url),'utf8');
+const section = (from,to) => {
+  const start=ui.indexOf(from), end=ui.indexOf(to,start+from.length);
+  assert(start>=0 && end>start);
+  return ui.slice(start,end);
+};
+const elements = Object.fromEntries(['fUrl','fTitle','fDescription','fDescriptionField','fNote','fFav','fSave','fStatus','linkSheet','searchInput','fDiff','dTitle','dDescription'].map(id=>[id,{value:'',hidden:false,checked:false,open:true}]));
+sandbox.document.getElementById = id=>elements[id]||null;
+api(`var F={mode:'add',cat:'未分類',seq:0,lastUrl:'',controller:null,descriptionSource:'',autoTitle:''};
+var U={}; var linkPick={pending:()=>''};
+var lastDiff=null;
+function hand(){return true}
+function isCategoryBlank(v){return !v}
+function isNewDrawer(){return false}
+function askForCat(){throw Error('unexpected category')}
+function markBorn(){}
+function updateSaveButton(){}
+function checkDup(){}
+function setStatus(){}
+function renderSaveTargetCard(){}
+function fetchFailureText(){return ''}
+function closeSheet(el){el.open=false}
+function keepPlace(fn){fn()}
+function find(kind,id){return state.items.find(x=>x.id===id)}
+function applyVideoMetadata(){return false}
+function showDiff(value){lastDiff=value}
+var uiRequestCount=0, uiRequestSignal=null, uiResolve=null;
+fetchPageMetadata = (url,{signal}={}) => {
+  uiRequestCount++; uiRequestSignal=signal;
+  return new Promise(resolve=>{uiResolve=resolve});
+};
+`);
+api(section('function abortFetchController()', 'function setStatus('));
+api(section('function setDescriptionField(', 'function checkDup('));
+api(section('async function startFetch()', 'function showDiff('));
+api(section('async function enrichSavedLink(', '// 手元の一行にURLを貼ったとき'));
+api(section('async function saveLink()', '/* ============ プロンプトの保存シート'));
+elements.fUrl.value = 'https://x.com/example/status/555?a=share&s=46';
+elements.fNote.value = '個人メモ';
+const uiMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Example','新規追加する投稿本文。','x-fxtwitter');
+const savePromise = api('saveLink()');
+assert.equal(api('uiRequestCount'),1,'save starts a fetch even without a change event');
+assert.equal(api('F.saving')!==null,true);
+api('uiResolve')({ok:true,status:'complete',data:uiMeta});
+await savePromise;
+const storedLink=api('state.items[0]');
+assert.equal(storedLink.description,uiMeta.description);
+assert.equal(storedLink.title,uiMeta.title);
+assert.equal(storedLink.note,'個人メモ');
+assert.equal(api('uiRequestCount'),1,'no duplicate on save');
+elements.linkSheet.open=true;
+api("F.mode='edit'; F.id=state.items[0].id");
+const refreshPromise=api('refetchInSheet()');
+const newMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Example','取り直した新しい本文。','x-fxtwitter');
+api('uiResolve')({ok:true,status:'complete',data:newMeta});
+await refreshPromise;
+assert.equal(api('lastDiff.titleDefault'),true,'refetch opts into updating even an existing valid title');
+assert.equal(api('lastDiff.got.title'),newMeta.title);
+
+// An in-flight request that outlasts the capped wait must survive the save.
+elements.fUrl.value='https://x.com/example/status/556?s=46';
+elements.fTitle.value=''; elements.fDescription.value=''; elements.linkSheet.open=true;
+api("Object.assign(F,{mode:'add',id:null,lastUrl:'',saving:null,autoTitle:'',descriptionUrl:'',descriptionSource:''})");
+const originalTimer=sandbox.setTimeout;
+sandbox.setTimeout=(fn,ms,...args)=>originalTimer(fn,ms===6500?5:ms,...args);
+const delayedSave=api('saveLink()');
+const signalAtSave=api('uiRequestSignal');
+await delayedSave;
+assert.equal(signalAtSave.aborted,false,'the ongoing request is transferred, not aborted');
+const delayedMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'556',handle:'example'},'Example','保存後に届いた本文。','x-oembed');
+api('uiResolve')({ok:true,status:'complete',data:delayedMeta});
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(api('state.items[0].description'),delayedMeta.description);
+assert.equal(api('state.items[0].title'),delayedMeta.title);
+sandbox.setTimeout=originalTimer;
+
 console.log('metadata core unit regression: PASS');

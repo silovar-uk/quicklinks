@@ -458,7 +458,7 @@ function looksSuspicious(data) {
 function looksPlaceholder(title, url) {
   const t = String(title || '').trim();
   return !t || t === hostOf(url) || /^https?:\/\//i.test(t) || looksSuspicious({ title:t }) ||
-    (!!xPostIdentity(url) && /^(?:X|Twitter)(?:\s*\/\s*X)?$/i.test(t)) ||
+    (!!xPostIdentity(url) && (/^(?:X|Twitter|Xの投稿|無題)(?:\s*\/\s*X)?$/i.test(t) || /^.+\s*\(@[A-Za-z0-9_]+\)\s*on X$/i.test(t) || /^X(?:ユーザー)?の.+?さん(?:\s*\/\s*X)?$/i.test(t))) ||
     (!!myEssaysArticleRoute(url) && /^My Essays(?:\s*[|｜-]\s*thinking archive)?$/i.test(t));
 }
 
@@ -764,6 +764,7 @@ const MICROLINK_TIMEOUT = 9000;
 const METADATA_RESOLVER_ENDPOINT = 'https://quicklinks-sync.silovar-uk.workers.dev/v1/metadata';
 const MICROLINK_ENDPOINT = 'https://api.microlink.io/';
 const X_OEMBED_ENDPOINT = 'https://publish.x.com/oembed';
+const X_PUBLIC_POST_ENDPOINT = 'https://api.fxtwitter.com/';
 const READER_ENDPOINT = 'https://r.jina.ai/';
 const READER_TIMEOUT = 16000;
 let readerBlockedUntil = 0;
@@ -846,7 +847,7 @@ function formatVideoDuration(value) {
 }
 function visiblePageDescription(item) {
   const desc=normalizeFetchedDescription(item.url,item.description);
-  return desc && !needsDescriptionRepair(desc,item.title) ? desc : '';
+  return desc && (isVerifiedXPostDescription(item) || !needsDescriptionRepair(desc,item.title)) ? desc : '';
 }
 function descriptionNoise(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
@@ -881,6 +882,7 @@ function needsDescriptionRepair(value, title = '') {
 
 function normalizeFetchedDescription(url, value) {
   const description = cleanText(value, 1000);
+  if (xPostIdentity(url)) return looksBlockedDescription(description) ? '' : description;
   const source = sourceOf(url);
   if ((source.src === '動画' || source.src === 'ショート') && GENERIC_DESC.some(re => re.test(description))) return '';
   return descriptionNoise(description) ? '' : description;
@@ -911,8 +913,16 @@ function hasMetadata(data) {
   return !!(String(data?.title || '').trim() || String(data?.description || '').trim());
 }
 
+function isVerifiedXPostDescription(item) {
+  return !!(xPostIdentity(item?.url) && /^(?:x-oembed-post|x-fxtwitter-post)$/.test(item?.descriptionSource || '') &&
+    normalizeFetchedDescription(item.url, item.description) && !looksSuspicious({description:item.description}));
+}
+function needsLinkDescriptionRepair(item) {
+  if (xPostIdentity(item?.url)) return !isVerifiedXPostDescription(item);
+  return needsDescriptionRepair(item?.description, item?.title);
+}
 function hasCompleteMetadata(data) {
-  return !!(String(data?.title || '').trim() && !needsDescriptionRepair(data?.description, data?.title));
+  return !!(String(data?.title || '').trim() && (isVerifiedXPostDescription(data) || !needsDescriptionRepair(data?.description, data?.title)));
 }
 
 // 完全取得したページだけを7日間再利用。キャッシュはこの端末だけに保存し、同期対象にはしない。
@@ -927,6 +937,9 @@ try {
 function readPageMetadataCache(url) {
   const entry = pageMetadataCache[url];
   if (!entry || timeValue(entry.savedAt) + METADATA_CACHE_TTL <= Date.now() || !hasCompleteMetadata(entry.data) || looksSuspicious(entry.data)) return null;
+  // Older X cache entries may contain a generic title/preview. Only reuse
+  // verified post text with a content-based title for this public post.
+  if (xPostIdentity(url) && (!isVerifiedXPostDescription(entry.data) || looksPlaceholder(entry.data.title,url))) return null;
   return entry.data;
 }
 
@@ -1065,6 +1078,19 @@ function xPostIdentity(value) {
   } catch { return null; }
 }
 
+function makeXPostMetadata(originalUrl, returned, name, text, source) {
+  const post = xPostIdentity(originalUrl);
+  if (!post || !returned || returned.id !== post.id) return null;
+  const description = normalizeFetchedDescription(originalUrl, text);
+  if (!description || looksBlockedDescription(description)) return null;
+  const handle = returned.handle || post.handle;
+  const author = cleanText(name, 100) || handle;
+  const preview = cleanText(description, 100);
+  const title = author && handle ? author + ' (@' + handle + ') on X: "' + preview + '"' : 'Xの投稿: ' + preview;
+  return { url: originalUrl, title, description, domain: 'x.com', source,
+    provider: source === 'x-oembed' ? 'X Publish' : 'FxEmbed', descriptionSource: source + '-post', confidence: 'high' };
+}
+
 function parseXEmbedMetadata(payload, originalUrl) {
   const post = xPostIdentity(originalUrl);
   const returned = xPostIdentity(payload?.url);
@@ -1078,13 +1104,7 @@ function parseXEmbedMetadata(payload, originalUrl) {
   for (const a of body.querySelectorAll('a')) {
     if (/^pic\.twitter\.com\/\S+$/i.test(String(a.textContent || '').trim())) a.remove();
   }
-  const description = normalizeFetchedDescription(originalUrl, body.textContent);
-  if (!description || looksBlockedDescription(description)) return null;
-  const handle = returned.handle || post.handle;
-  const name = cleanText(payload.author_name, 140) || handle;
-  const title = name && handle ? name + ' (@' + handle + ') on X' : name || 'Xの投稿';
-  return { url: originalUrl, title, description, domain: 'x.com', source: 'x-oembed',
-    provider: 'X Publish', descriptionSource: 'x-oembed-post', confidence: 'high' };
+  return makeXPostMetadata(originalUrl, returned, payload.author_name, body.textContent, 'x-oembed');
 }
 
 async function fetchXEmbedMetadata(url, { signal } = {}) {
@@ -1102,6 +1122,59 @@ async function fetchXEmbedMetadata(url, { signal } = {}) {
     if (!data) throw new Error('x_post_metadata_not_found');
     return data;
   });
+}
+
+function parseXPublicPostMetadata(payload, originalUrl) {
+  const post = xPostIdentity(originalUrl);
+  const tweet = payload?.tweet || payload?.status;
+  const returned = xPostIdentity(tweet?.url);
+  // Never substitute another post, an error, or a protected account's content.
+  if (Number(payload?.code) !== 200 || !post || !returned || String(tweet?.id) !== post.id ||
+      returned.id !== post.id || tweet?.author?.protected === true || typeof tweet?.text !== 'string') return null;
+  return makeXPostMetadata(originalUrl, returned, tweet.author?.name, tweet.text, 'x-fxtwitter');
+}
+
+async function fetchXPublicPostMetadata(url, {signal} = {}) {
+  const post = xPostIdentity(url);
+  if (!post) return null;
+  return withTimeoutSignal(RESOLVER_TIMEOUT, signal, async innerSignal => {
+    const endpoint = new URL((post.handle || 'i') + '/status/' + post.id, X_PUBLIC_POST_ENDPOINT);
+    const response = await fetch(endpoint.href, {method:'GET', credentials:'omit',
+      referrerPolicy:'no-referrer', headers:{Accept:'application/json'}, signal:innerSignal});
+    if (!response.ok) throw new Error('X public post HTTP ' + response.status);
+    const data = parseXPublicPostMetadata(await response.json(), url);
+    if (!data) throw new Error('x_post_metadata_not_found');
+    return data;
+  });
+}
+
+// Prefer the official service; after a short head start, hedge against mobile
+// browser CORS/network failures with the public, ID-verified JSON service.
+async function fetchXPostMetadata(url, {signal} = {}) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  let timer, beginFallback, started = false;
+  const fallback = new Promise((resolve,reject) => {
+    beginFallback = () => {
+      if (started) return;
+      started = true;
+      fetchXPublicPostMetadata(url,{signal:controller.signal}).then(resolve,reject);
+    };
+    timer = setTimeout(beginFallback,700);
+  });
+  const official = fetchXEmbedMetadata(url,{signal:controller.signal}).catch(error => {
+    beginFallback();
+    throw error;
+  });
+  try {
+    return await Promise.any([official,fallback]);
+  } finally {
+    clearTimeout(timer);
+    abort();
+    signal?.removeEventListener('abort',abort);
+  }
 }
 
 function parseReaderMetadata(text, fallbackUrl) {
@@ -1453,19 +1526,20 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
     if (cached) return { ok: true, status: 'complete', data: cached, cacheHit: true };
   }
 
-  // Public X posts have a dedicated, CORS-enabled oEmbed endpoint. Retrieve the
-  // actual post body before the generic HTML/Reader fallbacks, which may return an error page.
+  // A post is not a generic web page: use only its verified public post body.
+  // Both providers receive the canonical public identity, not the share query.
   if (xPostIdentity(url)) {
     try {
-      const data = await fetchXEmbedMetadata(url, { signal });
-      if (data && !looksSuspicious(data) && hasCompleteMetadata(data)) {
+      const data = await fetchXPostMetadata(url, { signal });
+      if (isVerifiedXPostDescription(data) && !looksSuspicious(data) && hasCompleteMetadata(data)) {
         writePageMetadataCache(url, data);
         return metadataFetchResult(data);
       }
     } catch (error) {
       if (signal?.aborted) throw error;
-      // The existing public metadata paths are still available when oEmbed fails.
     }
+    // Generic HTML can be login/navigation text or a Javascript error page.
+    return {ok:false,status:'unavailable',reason:'network'};
   }
 
   // A known article must never be silently replaced with the site's homepage.
@@ -1597,11 +1671,11 @@ function careCandidates() {
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   const excluded = new Set(Object.keys(RF.failed || {}).filter(id => timeValue(RF.failed[id]) >= cutoff));
   const active = state.items.filter(item => !item.archived && sourceOf(item.url).src !== '復元待ち');
-  const need = active.filter(item => (needsVideoRepair(item) || needsDescriptionRepair(item.description, item.title) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
+  const need = active.filter(item => (needsVideoRepair(item) || needsLinkDescriptionRepair(item) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
   return {
     fetchable: need.filter(item => !isLoginHost(item.url)),
     login: need.filter(item => isLoginHost(item.url)),
-    noDescription: active.filter(item => needsDescriptionRepair(item.description, item.title) || needsVideoRepair(item)).length,
+    noDescription: active.filter(item => needsLinkDescriptionRepair(item) || needsVideoRepair(item)).length,
     placeholder: active.filter(item => looksPlaceholder(item.title, item.url)).length
   };
 }
