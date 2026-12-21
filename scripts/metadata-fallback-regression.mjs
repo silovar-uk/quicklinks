@@ -214,6 +214,55 @@ async function testReaderGetsRealMetadata(browser) {
   } finally { await context.close(); }
 }
 
+async function testXPostRepair(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const postUrl = 'https://x.com/example/status/1234567890';
+  const sharedUrl = postUrl + '?a=share&s=46';
+  const error = "JavaScript is not available. We’ve detected that JavaScript is disabled in this browser. Please enable JavaScript or switch to a supported browser to continue using x.com.";
+  const expected = '投稿の本文です。 次の段落 & 内容。';
+  let embedCalls = 0, workerCalls = 0;
+  try {
+    await seedLinks(page, 1);
+    await page.evaluate(({ sharedUrl, error }) => {
+      const key = 'quick-links-mobile-localstorage-v1';
+      const current = JSON.parse(localStorage.getItem(key));
+      Object.assign(current.items[0], {url: sharedUrl, title: 'X', description:error});
+      localStorage.setItem(key, JSON.stringify(current));
+      localStorage.setItem('quick-links-metadata-cache-v4', JSON.stringify({
+        [sharedUrl]:{savedAt:new Date().toISOString(),data:{url:sharedUrl,title:'X',description:error}}
+      }));
+    }, {sharedUrl,error});
+    await page.route('https://publish.x.com/oembed?**', route => {
+      embedCalls++;
+      const endpoint = new URL(route.request().url());
+      assert.equal(endpoint.searchParams.get('url'), postUrl);
+      assert.equal(endpoint.searchParams.get('omit_script'), 'true');
+      return route.fulfill({
+        status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
+        body: JSON.stringify({url:postUrl, author_name:'Example', html:
+          '<blockquote class="twitter-tweet"><p lang="ja">投稿の本文です。<br>次の段落 &amp; 内容。 <a href="https://t.co/photo">pic.twitter.com/photo</a></p>— Example (@example)</blockquote>'})
+      });
+    });
+    await page.route(RESOLVER, route => { workerCalls++; return route.abort(); });
+    await page.reload({waitUntil:'domcontentloaded'});
+    await openCare(page);
+    await page.locator('#careRun').click();
+    await page.waitForFunction(expected => {
+      const saved = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || [];
+      return saved.length === 1 && saved[0].description === expected;
+    }, expected, {timeout:20000});
+    const [saved] = await readLinks(page);
+    assert.equal(saved.url, sharedUrl);
+    assert.equal(saved.title, 'Example (@example) on X');
+    assert.equal(saved.descriptionSource, 'x-oembed-post');
+    assert.equal(saved.note, 'Keep personal note 0');
+    assert.equal(embedCalls, 1);
+    assert.equal(workerCalls, 0);
+    return 'PASS';
+  } finally { await context.close(); }
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   const results = {
@@ -222,6 +271,7 @@ try {
     pauseResume: await testPauseResume(browser),
     sevenDayCompleteCache: await testCompleteMetadataCache(browser),
     readerFallbackAfterWorker404: await testReaderGetsRealMetadata(browser),
+    xPostBodyRepair: await testXPostRepair(browser),
   };
   console.log(JSON.stringify({ metadataFallbackRegression: 'PASS', results }, null, 2));
 } finally { await browser.close(); }

@@ -9,9 +9,39 @@ store.set('quick-links-refetch-v1', JSON.stringify({
   day, used: 20, blockedUntil: null, queue: ['persisted-id'], pos: 0, batch: null, failed: {},
 }));
 
-let resolverCalls = 0, microlinkCalls = 0, readerCalls = 0, bundledCalls = 0;
+let resolverCalls = 0, microlinkCalls = 0, readerCalls = 0, bundledCalls = 0, xEmbedCalls = 0;
+const xUrl = 'https://x.com/example/status/1234567890';
+const xError = "JavaScript is not available. We’ve detected that JavaScript is disabled in this browser. Please enable JavaScript or switch to a supported browser to continue using x.com.";
+const xFixtureHtml = '<blockquote class="twitter-tweet"><p>実際の本文です。<br>続きの文章です。 <a href="https://t.co/example">pic.twitter.com/example</a></p>— Example</blockquote>';
+// Node's VM has no DOMParser; the browser regression uses the real DOM. This
+// minimal fixture double exercises selection, line break handling and media removal.
+class FixtureDOMParser {
+  parseFromString(html, mime) {
+    assert.equal(mime, 'text/html');
+    assert.equal(html, xFixtureHtml);
+    let separator = '', media = 'pic.twitter.com/example';
+    const br = { replaceWith: value => { separator = value; } };
+    const anchor = { get textContent() { return media; }, remove() { media = ''; } };
+    const body = {
+      querySelectorAll: sel => sel === 'br' ? [br] : sel === 'a' ? [anchor] : [],
+      get textContent() { return '実際の本文です。' + separator + '続きの文章です。 ' + media; },
+    };
+    return { querySelector: selector => selector === 'blockquote.twitter-tweet p' ? body : null };
+  }
+}
 const fakeFetch = async rawUrl => {
   const url = String(rawUrl);
+  if (url.startsWith('https://publish.x.com/oembed?')) {
+    xEmbedCalls++;
+    const endpoint = new URL(url);
+    assert.equal(endpoint.searchParams.get('omit_script'), 'true');
+    assert.equal(endpoint.searchParams.get('hide_thread'), 'true');
+    if (endpoint.searchParams.get('url') === xUrl) {
+      return Response.json({url:xUrl, author_name:'Example', html:xFixtureHtml});
+    }
+    assert.equal(endpoint.searchParams.get('url'), 'https://x.com/example/status/222');
+    return new Response('Unavailable', {status:404});
+  }
   if (url === './metadata-cache/n6c5e0426eb7b.json') {
     bundledCalls++;
     return Response.json({
@@ -24,6 +54,7 @@ const fakeFetch = async rawUrl => {
   if (url.startsWith('https://quicklinks-sync.silovar-uk.workers.dev/v1/metadata?')) {
     resolverCalls += 1;
     const target = new URL(url).searchParams.get('url');
+    if (target.includes('/status/222')) return Response.json({ status:'success', data:{url:target, title:'X', description:xError} });
     if (target.includes('/failure') || target.includes('/cloudfront-block')) return new Response('Down', { status: 502 });
     if (target.includes('/reader-success')) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
     return Response.json({ status: 'success', data: {
@@ -32,6 +63,7 @@ const fakeFetch = async rawUrl => {
   }
   if (url.startsWith('https://r.jina.ai/')) {
     readerCalls += 1;
+    if (url.includes('/status/222')) return new Response('Title: X\n\nMarkdown Content:\n'+xError);
     if (url.includes('/cloudfront-block')) {
       return new Response('Title: Request blocked.\n\nMarkdown Content:\nRequest blocked. We can\'t connect to the server for this app or website at this time. There might be too much traffic or a configuration error. You can find steps to troubleshoot and help prevent this error by reviewing the CloudFront documentation.', { status: 200 });
     }
@@ -48,7 +80,7 @@ const fakeFetch = async rawUrl => {
 };
 
 const sandbox = {
-  console, URL, URLSearchParams, Response, AbortController, setTimeout, clearTimeout,
+  console, URL, URLSearchParams, Response, AbortController, setTimeout, clearTimeout, DOMParser:FixtureDOMParser,
   fetch: fakeFetch, Date,
   document: { getElementById: () => null, querySelectorAll: () => [] },
   window: {},
@@ -139,6 +171,36 @@ assert.equal(api("looksPlaceholder('Request blocked.', 'https://note.com/a/n/n6c
 const blockedReader = await api("fetchPageMetadata('https://qa-worker.test/cloudfront-block', { bulk: true })");
 assert.equal(blockedReader.status, 'unavailable', 'blocked Reader text must not count as fetched metadata');
 
+
+// A previously cached error must not stop the official public post-body fetch.
+const sharedXUrl = xUrl + '?a=example&s=46';
+api('pageMetadataCache')[sharedXUrl] = {savedAt:new Date().toISOString(), data:{url:sharedXUrl, title:'X', description:xError}};
+const beforeXResolver = resolverCalls;
+const xResult = await api('fetchPageMetadata')(sharedXUrl);
+assert.equal(xResult.status, 'complete');
+assert.equal(xResult.data.url, sharedXUrl, 'the saved URL is preserved');
+assert.equal(xResult.data.description, '実際の本文です。 続きの文章です。');
+assert.equal(xResult.data.descriptionSource, 'x-oembed-post');
+assert.equal(xResult.data.title, 'Example (@example) on X');
+assert.equal(api('view')({url:sharedXUrl, ...xResult.data}).title, xResult.data.description);
+assert.equal(resolverCalls, beforeXResolver, 'X oEmbed succeeds before generic metadata');
+assert.equal(xEmbedCalls, 1);
+assert.equal((await api('fetchPageMetadata')(sharedXUrl)).cacheHit, true);
+assert.equal(xEmbedCalls, 1);
+assert.equal(api('parseXEmbedMetadata')({url:'https://x.com/example/status/999', html:xFixtureHtml}, sharedXUrl), null, 'different post IDs are rejected');
+assert.equal(api('looksPlaceholder')(xError, sharedXUrl), true);
+assert.equal(api('looksPlaceholder')('X', sharedXUrl), true);
+assert.equal(api('needsDescriptionRepair')(xError, 'X'), true);
+assert.equal(api('normalizeFetchedDescription')(sharedXUrl, xError), '');
+assert.equal(api('looksSuspicious')({title:'X',description:xError}),true);
+assert.equal(api('xPostIdentity')('https://x.com.example.org/example/status/123'),null);
+assert.equal(api('xPostIdentity')('https://x.com/example'),null);
+assert.equal(api('xPostIdentity')('https://mobile.twitter.com/example/status/1234567890?s=46').id, '1234567890');
+assert.equal(readerParse('Title: X\n\nMarkdown Content:\n'+xError, sharedXUrl),null);
+api('resolverUnavailableUntil = 0');
+const blockedX = await api('fetchPageMetadata')('https://x.com/example/status/222', {bulk:true});
+assert.equal(blockedX.status, 'unavailable', 'error text from generic fallback is not saved as post text');
+assert.equal(xEmbedCalls, 2);
 
 api("RF.day = '2000-01-01'; RF.used = 20; RF.blockedUntil = null;");
 assert.equal(api('refetchBlocked()'), false);

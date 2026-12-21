@@ -440,18 +440,25 @@ function isLoginHost(url) {
 // タイトルがURLのまま(=まだ情報を取得していない)かどうか
 // ブロック画面は「記事タイトル/説明」として保存しない。
 const SUSPICIOUS_TITLE_RE = /^(?:ログイン|Sign in|Log in|Just a moment\.{0,3}|403 Forbidden|404 Not Found|Access Denied|Attention Required|Request blocked\b|ERROR:\s*The request could not be satisfied|The request could not be satisfied)/i;
+// X's JavaScript fallback is an error page, never a post body.
+function isXJavascriptError(value) {
+  const t = String(value || '').replace(/\s+/g, ' ').trim();
+  return /^JavaScript is not available[.!]?$/i.test(t) ||
+    /^(?:JavaScript is not available[.!]?\s*)?(?:We[’']ve detected that JavaScript is disabled in this browser|Please enable JavaScript or switch to a supported browser to continue using (?:x|twitter)\.com)/i.test(t);
+}
 function looksBlockedDescription(value) {
   const text = String(value || '').trim();
-  return /^(?:Request blocked\b|The request could not be satisfied\b|We can't connect to the server\b)/i.test(text)
+  return isXJavascriptError(text) || /^(?:Request blocked\b|The request could not be satisfied\b|We can't connect to the server\b)/i.test(text)
     && /(?:CloudFront|too much traffic|configuration error|can't connect to the server)/i.test(text.slice(0,1000));
 }
 function looksSuspicious(data) {
   return SUSPICIOUS_TITLE_RE.test(String(data?.title || '').trim()) ||
-    looksBlockedDescription(data?.description);
+    looksBlockedDescription(data?.title) || looksBlockedDescription(data?.description);
 }
 function looksPlaceholder(title, url) {
   const t = String(title || '').trim();
-  return !t || t === hostOf(url) || /^https?:\/\//i.test(t) || SUSPICIOUS_TITLE_RE.test(t) ||
+  return !t || t === hostOf(url) || /^https?:\/\//i.test(t) || looksSuspicious({ title:t }) ||
+    (!!xPostIdentity(url) && /^(?:X|Twitter)(?:\s*\/\s*X)?$/i.test(t)) ||
     (!!myEssaysArticleRoute(url) && /^My Essays(?:\s*[|｜-]\s*thinking archive)?$/i.test(t));
 }
 
@@ -487,6 +494,7 @@ function view(item) {
   let title = String(item.title || '').trim(), by = '', desc = String(item.note || visiblePageDescription(item) || '').trim(), m;
   const s = sourceOf(item.url);
   if (s.src === 'X') {
+    if (looksBlockedDescription(title)) title = '';
     if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) { by = m[1]; title = m[2] || ''; }
     else if ((m = title.match(/^(.+?)\s*\(@([A-Za-z0-9_]+)\)\s*on X(?::\s*"([\s\S]*?)"?)?(?:\s*\/\s*X)?\s*$/))) { by = `${m[1]}(@${m[2]})`; title = m[3] || ''; }
     if (!title && desc) { title = desc; desc = ''; }
@@ -755,6 +763,7 @@ const RESOLVER_TIMEOUT = 9000;
 const MICROLINK_TIMEOUT = 9000;
 const METADATA_RESOLVER_ENDPOINT = 'https://quicklinks-sync.silovar-uk.workers.dev/v1/metadata';
 const MICROLINK_ENDPOINT = 'https://api.microlink.io/';
+const X_OEMBED_ENDPOINT = 'https://publish.x.com/oembed';
 const READER_ENDPOINT = 'https://r.jina.ai/';
 const READER_TIMEOUT = 16000;
 let readerBlockedUntil = 0;
@@ -841,7 +850,7 @@ function visiblePageDescription(item) {
 }
 function descriptionNoise(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
-  if (!text || youtubeNoise(text)) return true;
+  if (!text || youtubeNoise(text) || looksBlockedDescription(text)) return true;
   if (/^(?:シェア|この記事を(?:シェア|共有)|共有する|SNSで共有|関連記事|おすすめ記事|目次|パンくず|メニュー|ページトップ|ホーム(?:\s*[|｜>›»]|$)|プライバシーポリシー|クッキー設定|公開日[:：]|更新日[:：]|share(?:\s+(?:this|on|via|article|page)|\s*[:：]|$)|related articles|navigation|cookie settings|all rights reserved)/i.test(text)) return true;
   if (/^(?:\[[^\]]*\]\s*\([^)]*\)\s*|https?:\/\/\S+\s*)+$/i.test(text)) return true;
   if (/^(?:\s|[.,:：・…\-–—|｜#*()[\]<>])+$/u.test(text)) return true;
@@ -887,7 +896,7 @@ function mergeFetchedMetadata(base, incoming, fallbackUrl) {
   try { if (!domain) domain = new URL(nextUrl).hostname.replace(/^www\./i, ''); } catch { domain = ''; }
   return {
     url: nextUrl,
-    title: base?.title || title,
+    title: (xPostIdentity(fallbackUrl) && looksPlaceholder(base?.title, fallbackUrl) ? title || base?.title : base?.title || title),
     domain: base?.domain || domain,
     description: useIncoming ? description : previousDescription,
     source: [base?.source, incoming?.source].filter(Boolean).join('+') || 'unknown',
@@ -1043,6 +1052,58 @@ function isSafePublicReaderUrl(value) {
   } catch { return false; }
 }
 
+// Use only the public post identity; never send share/query parameters to the embed API.
+function xPostIdentity(value) {
+  try {
+    const u = new URL(String(value || ''));
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password ||
+        !/^(?:(?:www|m|mobile)\.)?(?:x\.com|twitter\.com)$/i.test(u.hostname)) return null;
+    const match = u.pathname.match(/^\/(?:i\/(?:web\/)?status|([A-Za-z0-9_]{1,15})\/status)\/(\d+)(?:\/(?:photo|video)\/\d+)?\/?$/i);
+    if (!match) return null;
+    const handle = match[1] || '';
+    return { id: match[2], handle, url: 'https://x.com/' + (handle ? handle + '/status/' : 'i/web/status/') + match[2] };
+  } catch { return null; }
+}
+
+function parseXEmbedMetadata(payload, originalUrl) {
+  const post = xPostIdentity(originalUrl);
+  const returned = xPostIdentity(payload?.url);
+  if (!post || !returned || returned.id !== post.id || typeof payload?.html !== 'string') return null;
+  // Parse as an inert document; never render the third-party HTML or run widget scripts.
+  const doc = new DOMParser().parseFromString(payload.html, 'text/html');
+  const body = doc.querySelector('blockquote.twitter-tweet p');
+  if (!body) return null;
+  for (const br of body.querySelectorAll('br')) br.replaceWith(' ');
+  // Pure media references are not the post text, but ordinary links remain.
+  for (const a of body.querySelectorAll('a')) {
+    if (/^pic\.twitter\.com\/\S+$/i.test(String(a.textContent || '').trim())) a.remove();
+  }
+  const description = normalizeFetchedDescription(originalUrl, body.textContent);
+  if (!description || looksBlockedDescription(description)) return null;
+  const handle = returned.handle || post.handle;
+  const name = cleanText(payload.author_name, 140) || handle;
+  const title = name && handle ? name + ' (@' + handle + ') on X' : name || 'Xの投稿';
+  return { url: originalUrl, title, description, domain: 'x.com', source: 'x-oembed',
+    provider: 'X Publish', descriptionSource: 'x-oembed-post', confidence: 'high' };
+}
+
+async function fetchXEmbedMetadata(url, { signal } = {}) {
+  const post = xPostIdentity(url);
+  if (!post) return null;
+  return withTimeoutSignal(RESOLVER_TIMEOUT, signal, async innerSignal => {
+    const endpoint = new URL(X_OEMBED_ENDPOINT);
+    endpoint.searchParams.set('url', post.url);
+    endpoint.searchParams.set('omit_script', 'true');
+    endpoint.searchParams.set('hide_thread', 'true');
+    const response = await fetch(endpoint.href, { method: 'GET', credentials: 'omit',
+      referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' }, signal: innerSignal });
+    if (!response.ok) throw new Error('X oEmbed HTTP ' + response.status);
+    const data = parseXEmbedMetadata(await response.json(), url);
+    if (!data) throw new Error('x_post_metadata_not_found');
+    return data;
+  });
+}
+
 function parseReaderMetadata(text, fallbackUrl) {
   const raw = String(text || '').slice(0, 150000);
   if (!raw || /^(?:error|request failed|internal server error|access denied)\b/i.test(raw.trim())) return null;
@@ -1055,6 +1116,7 @@ function parseReaderMetadata(text, fallbackUrl) {
   const title = cleanText(titleMatch?.[1] || '', 240);
   let body = raw.split(/\nMarkdown Content:\s*\n/i)[1] || '';
   if (!body) body = raw.split(/\nContent:\s*\n/i)[1] || '';
+  if (isXJavascriptError(title) || isXJavascriptError(body)) return null;
   const urlObj = new URL(fallbackUrl);
   const isXPost = /^(?:www\.)?(?:x\.com|twitter\.com)$/i.test(urlObj.hostname)
     && /\/status\/[0-9]+/.test(urlObj.pathname);
@@ -1161,6 +1223,7 @@ async function fetchResolverMetadata(url, { signal } = {}) {
     const payload = await response.json();
     if (payload?.status !== 'success' || !payload?.data) throw new Error(payload?.error || 'ページ情報を取得できませんでした');
     const data = payload.data;
+    if (looksSuspicious(data)) throw new Error('resolver_blocked_page');
     const finalUrl = safeHttpUrl(data.url) || url;
     let domain = '';
     try { domain = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch { domain = hostOf(url); }
@@ -1390,6 +1453,21 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
     if (cached) return { ok: true, status: 'complete', data: cached, cacheHit: true };
   }
 
+  // Public X posts have a dedicated, CORS-enabled oEmbed endpoint. Retrieve the
+  // actual post body before the generic HTML/Reader fallbacks, which may return an error page.
+  if (xPostIdentity(url)) {
+    try {
+      const data = await fetchXEmbedMetadata(url, { signal });
+      if (data && !looksSuspicious(data) && hasCompleteMetadata(data)) {
+        writePageMetadataCache(url, data);
+        return metadataFetchResult(data);
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // The existing public metadata paths are still available when oEmbed fails.
+    }
+  }
+
   // A known article must never be silently replaced with the site's homepage.
   if (myEssaysArticleRoute(url)) {
     try {
@@ -1411,6 +1489,7 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
 
   let best = { url, title: '', domain: hostOf(url), description: '', source: '' };
   const conclude = (reason = null) => {
+    if (xPostIdentity(url) && looksPlaceholder(best.title, url) && !best.description) best.title = '';
     const result = metadataFetchResult(best, reason);
     if (result.status === 'complete') writePageMetadataCache(url, best);
     return result;
