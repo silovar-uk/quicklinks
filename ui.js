@@ -100,7 +100,7 @@ function recoveryGptLink(item, cls='btn') {
 function cardHtml(item, i, cur, mem) {
   const v = view(item), r = reasonOf(item, mem);
   return `<article class="card${i === cur ? ' is-current' : ''}" data-id="${escapeHtml(item.id)}" data-index="${i}" aria-label="${i + 1}枚目">
-    <div class="card-meta"><span class="src">${escapeHtml(v.src)}</span>${tagBtnHtml(item)}</div>
+    <div class="card-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span>${tagBtnHtml(item)}</div>
     <span class="card-reason${r.hot ? ' hot' : ''}">${escapeHtml(r.text)}</span>
     <h3 class="card-title ${v.desc ? 'clamp3' : 'clamp6 text'}">${escapeHtml(v.title)}</h3>
     ${v.by ? `<span class="card-by">${escapeHtml(v.by)}</span>` : ''}
@@ -215,7 +215,7 @@ function itemHtml(item, q = '', idx = null) {
   const v = view(item), c = Number(item.clickCount || 0), up = urlPreview(item.url);
   return `<article class="item${idx !== null && idx === U.active ? ' is-active' : ''}" data-id="${escapeHtml(item.id)}" id="item-${escapeHtml(item.id)}">
     <a class="item-main" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
-      <span class="item-meta"><span class="src">${escapeHtml(v.src)}</span><span class="mood">${dot(item.projectName)}${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}${isFavorite(item) ? '<span aria-label="お気に入り">★</span>' : ''}</span>
+      <span class="item-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span><span class="mood">${dot(item.projectName)}${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}${isFavorite(item) ? '<span aria-label="お気に入り">★</span>' : ''}</span>
       <span class="item-title clamp2">${highlight(v.title, q)}</span>
       ${videoCardHtml(item.video,item.url)}
       <span class="item-url" aria-hidden="true"><span class="item-url-host">${escapeHtml(up.host)}</span>${up.path ? `<span class="item-url-path"> › ${escapeHtml(up.path)}</span>` : ''}</span>
@@ -866,7 +866,7 @@ function letGo(id) {
 function currentDeckMem() { return deck(U.drawer, U.kind).mem || {}; }
 function linkDetail(item) {
   const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0), pageDesc=visiblePageDescription(item);
-  return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.src)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div><h2>${escapeHtml(v.title)}</h2>${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
+  return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.sourceLabel)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div><h2>${escapeHtml(v.title)}</h2>${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
     <div class="d-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item)}<button class="btn" type="button" data-act="copyurl">URLをコピー</button><button class="btn" type="button" data-act="edit">編集</button><button class="btn" type="button" data-act="refetch">ページ情報を取り直す</button><button class="btn quiet" type="button" data-act="letgo">削除</button></div>
     <div class="d-sec"><h3>自分メモ</h3><p class="d-note ${item.note ? '' : 'none'}">${escapeHtml(item.note || '') || 'まだありません。編集から自分用のメモを残せます。'}</p></div>
     ${youtubeVideoId(item.url)?`<div class="d-sec"><h3>動画カルテ</h3>${videoCardHtml(item.video,item.url,{chapters:true})}</div>`:""}
@@ -887,7 +887,7 @@ function openDetail(kind, id) {
   const it = find(kind, id);
   if (!it) return;
   U.sel = { kind, id };
-  $('detailSheetTitle').textContent = kind === 'link' ? view(it).src : 'プロンプト';
+  $('detailSheetTitle').textContent = kind === 'link' ? view(it).sourceLabel : 'プロンプト';
   $('detailSheetBody').innerHTML = kind === 'link' ? linkDetail(it) : promptDetail(it);
   showSheet($('detailSheet'));
 }
@@ -1186,9 +1186,10 @@ function renderSaveTargetCard() {
   $('fPage').classList.toggle('is-add', F.mode === 'add');
   $('fUrlEdit').hidden = !$('fUrlField').hidden;
   if (!ok) return;
-  $('fPageKicker').textContent = `${sourceOf(url).src}・${hostOf(url) || url}`;
   const rawTitle = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
-  $('fPageTitle').textContent = xPostIdentity(url) ? view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource}).title : rawTitle;
+  const preview = view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource});
+  $('fPageKicker').textContent = preview.src === 'X' ? preview.sourceLabel : `${preview.src}・${hostOf(url) || url}`;
+  $('fPageTitle').textContent = preview.src === 'X' ? preview.title : rawTitle;
   $('fPageUrl').textContent = url;
   $('fVideo').hidden=!youtubeVideoId(url);
   $('fVideo').innerHTML=videoCardHtml(F.video,url,{thumb:true});
@@ -1360,7 +1361,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   F.video=normalizeVideo(it?.video,it?.url);
   $('linkSheetTitle').textContent = mode === 'edit' ? 'リンクを編集' : bm ? 'このページを保存' : 'リンクを保存';
   $('fUrl').value = it ? it.url : (bm ? bm.url : url);
-  $('fTitle').value = it ? it.title : '';
+  $('fTitle').value = it ? xAccountTitleFallback(it.title,it.url) : '';
   $('fNote').value = it ? it.note : '';
   setDescriptionField(it ? it.description : '', it ? it.descriptionSource : '', it ? it.descriptionUpdatedAt : null);
   $('fFav').checked = it ? isFavorite(it) : false;
@@ -1464,7 +1465,7 @@ async function saveLink() {
   const born = isNewDrawer(F.cat);
   if (born) markBorn(F.cat);
   const proposedTitle = $('fTitle').value.trim();
-  const title = (proposedTitle && !looksSuspicious({ title: proposedTitle })) ? proposedTitle : hostOf(url);
+  const title = xAccountTitleFallback((proposedTitle && !looksSuspicious({ title: proposedTitle })) ? proposedTitle : hostOf(url),url);
   const projectName = F.cat;
   let item;
   if (F.mode === 'edit') {

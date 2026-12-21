@@ -455,10 +455,20 @@ function looksSuspicious(data) {
   return SUSPICIOUS_TITLE_RE.test(String(data?.title || '').trim()) ||
     looksBlockedDescription(data?.title) || looksBlockedDescription(data?.description);
 }
+function xGenericTitle(title, url) {
+  const t = String(title || '').trim(), handle = xPostIdentity(url)?.handle || xProfileHandle(url);
+  return !t || t.toLowerCase() === hostOf(url).toLowerCase() || /^https?:\/\//i.test(t) || looksSuspicious({title:t}) ||
+    /^(?:X|Twitter|(?:mobile\.)?(?:x|twitter)\.com|Xの投稿|無題)(?:\s*\/\s*X)?$/i.test(t) ||
+    (!!handle && t.toLowerCase() === '@' + handle.toLowerCase());
+}
+function xAccountTitleFallback(title, url) {
+  const handle = xPostIdentity(url)?.handle;
+  return handle && xGenericTitle(title, url) ? '@' + handle : title;
+}
 function looksPlaceholder(title, url) {
   const t = String(title || '').trim();
   return !t || t === hostOf(url) || /^https?:\/\//i.test(t) || looksSuspicious({ title:t }) ||
-    (!!xPostIdentity(url) && (/^(?:X|Twitter|Xの投稿|無題)(?:\s*\/\s*X)?$/i.test(t) || /^.+\s*\(@[A-Za-z0-9_]+\)\s*on X$/i.test(t) || /^X(?:ユーザー)?の.+?さん(?:\s*\/\s*X)?$/i.test(t))) ||
+    (!!xPostIdentity(url) && (xGenericTitle(t,url) || /^.+\s*\(@[A-Za-z0-9_]+\)\s*on X$/i.test(t) || /^X(?:ユーザー)?の.+?さん(?:\s*\/\s*X)?$/i.test(t))) ||
     (!!myEssaysArticleRoute(url) && /^My Essays(?:\s*[|｜-]\s*thinking archive)?$/i.test(t));
 }
 
@@ -481,7 +491,7 @@ function recoverySearchUrl(item) {
 function sourceOf(url) {
   const h = hostOf(url), u = String(url);
   if (h === 'silovar-uk.github.io' && /^https:\/\/silovar-uk\.github\.io\/quicklinks\/#recovery=/.test(u)) return {src:'復元待ち',kind:'deep'};
-  if (h === 'x.com' || h === 'twitter.com') return { src: 'X', kind: 'quick' };
+  if (/^(?:mobile\.)?(?:x\.com|twitter\.com)$/i.test(h)) return { src: 'X', kind: 'quick' };
   if (/youtu\.?be/.test(h)) return u.includes('/shorts/') ? { src: 'ショート', kind: 'quick' } : { src: '動画', kind: 'deep' };
   if (h === 'note.com') return { src: 'note', kind: 'deep' };
   if (h === 'speakerdeck.com') return { src: 'スライド', kind: 'deep' };
@@ -493,11 +503,27 @@ function sourceOf(url) {
 function view(item) {
   let title = String(item.title || '').trim(), by = '', desc = String(item.note || visiblePageDescription(item) || '').trim(), m;
   const s = sourceOf(item.url);
+  let sourceLabel = s.src;
   if (s.src === 'X') {
+    let handle = xPostIdentity(item.url)?.handle || xProfileHandle(item.url), name = '';
     if (looksBlockedDescription(title)) title = '';
-    if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) { by = m[1]; title = m[2] || ''; }
-    else if ((m = title.match(/^(.+?)\s*\(@([A-Za-z0-9_]+)\)\s*on X(?::\s*"([\s\S]*?)"?)?(?:\s*\/\s*X)?\s*$/))) { by = `${m[1]}(@${m[2]})`; title = m[3] || ''; }
-    if (!title && desc) { title = desc; desc = ''; }
+    if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) {
+      name = m[1]; title = m[2] || '';
+    } else if ((m = title.match(/^(.+?)\s*\(@([A-Za-z0-9_]{1,15})\)\s*on X(?::\s*"([\s\S]*?)"?)?(?:\s*\/\s*X)?\s*$/i))) {
+      name = m[1]; handle = m[2]; title = m[3] || '';
+    } else if ((m = title.match(/^(.+?)\s+on X:\s*"([\s\S]*?)"?\s*$/i))) {
+      name = m[1]; title = m[2] || '';
+      if (!handle && /^@[A-Za-z0-9_]{1,15}$/.test(name)) handle = name.slice(1);
+    } else if ((m = title.match(/^Xの投稿[:：]\s*([\s\S]*)$/))) {
+      title = m[1];
+    } else if (xGenericTitle(title, item.url)) {
+      title = '';
+    }
+    name = xDisplayName(name, handle);
+    by = name ? name + (handle ? '(@' + handle + ')' : '') : handle ? '@' + handle : '';
+    if (by) sourceLabel = 'X・' + cleanText(name || '@' + handle, 24);
+    // 自分メモは本文として扱わない。本文なしでもURLから投稿者を表示する。
+    if (!title) title = visiblePageDescription(item) || by;
   } else if (s.src === '動画' || s.src === 'ショート') {
     title = title.replace(/\s*-\s*YouTube\s*$/, '');
     by = normalizeVideo(item.video,item.url)?.channel || '';
@@ -506,7 +532,7 @@ function view(item) {
   if (!item.note && GENERIC_DESC.some(re => re.test(desc))) desc = '';
   const ft = fold(title).replace(/\s/g, ''), fd = fold(desc).replace(/\s/g, '');
   if (fd && ft && (fd === ft || fd.startsWith(ft.slice(0, 24)) || ft.startsWith(fd.slice(0, 24)))) desc = fd.length > ft.length + 12 ? desc : '';
-  return { title: title || hostOf(item.url), by, desc, ...s };
+  return { title: title || hostOf(item.url), by, desc, ...s, sourceLabel };
 }
 
 function agoText(days) {
@@ -1078,15 +1104,33 @@ function xPostIdentity(value) {
   } catch { return null; }
 }
 
+// Profile URLs in verified API responses (and saved profile links) can
+// recover the account identity when the post permalink uses /i/web/status.
+function xProfileHandle(value) {
+  try {
+    const u = new URL(String(value || ''));
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password ||
+        !/^(?:(?:www|m|mobile)\.)?(?:x\.com|twitter\.com)$/i.test(u.hostname)) return '';
+    const handle = u.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/?$/)?.[1] || '';
+    return /^(?:home|explore|i|search|notifications|messages|settings|compose|intent|share|login|logout|about|privacy|tos|help|download|hashtag)$/i.test(handle) ? '' : handle;
+  } catch { return ''; }
+}
+function xDisplayName(value, handle) {
+  const name = cleanText(value, 100);
+  return /^(?:X|Twitter|Xの投稿|(?:x|twitter)\.com)$/i.test(name) ||
+    (handle && name.toLowerCase() === '@' + handle.toLowerCase()) ? '' : name;
+}
+
 function makeXPostMetadata(originalUrl, returned, name, text, source) {
   const post = xPostIdentity(originalUrl);
   if (!post || !returned || returned.id !== post.id) return null;
   const description = normalizeFetchedDescription(originalUrl, text);
   if (!description || looksBlockedDescription(description)) return null;
   const handle = returned.handle || post.handle;
-  const author = cleanText(name, 100) || handle;
+  const author = xDisplayName(name, handle);
   const preview = cleanText(description, 100);
-  const title = author && handle ? author + ' (@' + handle + ') on X: "' + preview + '"' : 'Xの投稿: ' + preview;
+  const title = author && handle ? author + ' (@' + handle + ') on X: "' + preview + '"' :
+    (author || handle) ? (author || '@' + handle) + ' on X: "' + preview + '"' : 'Xの投稿: ' + preview;
   return { url: originalUrl, title, description, domain: 'x.com', source,
     provider: source === 'x-oembed' ? 'X Publish' : 'FxEmbed', descriptionSource: source + '-post', confidence: 'high' };
 }
@@ -1104,7 +1148,7 @@ function parseXEmbedMetadata(payload, originalUrl) {
   for (const a of body.querySelectorAll('a')) {
     if (/^pic\.twitter\.com\/\S+$/i.test(String(a.textContent || '').trim())) a.remove();
   }
-  return makeXPostMetadata(originalUrl, returned, payload.author_name, body.textContent, 'x-oembed');
+  return makeXPostMetadata(originalUrl, {...returned, handle: xProfileHandle(payload.author_url) || returned.handle}, payload.author_name, body.textContent, 'x-oembed');
 }
 
 async function fetchXEmbedMetadata(url, { signal } = {}) {
@@ -1131,7 +1175,8 @@ function parseXPublicPostMetadata(payload, originalUrl) {
   // Never substitute another post, an error, or a protected account's content.
   if (Number(payload?.code) !== 200 || !post || !returned || String(tweet?.id) !== post.id ||
       returned.id !== post.id || tweet?.author?.protected === true || typeof tweet?.text !== 'string') return null;
-  return makeXPostMetadata(originalUrl, returned, tweet.author?.name, tweet.text, 'x-fxtwitter');
+  const handle = /^[A-Za-z0-9_]{1,15}$/.test(tweet.author?.screen_name || '') ? tweet.author.screen_name : returned.handle;
+  return makeXPostMetadata(originalUrl, {...returned, handle}, tweet.author?.name, tweet.text, 'x-fxtwitter');
 }
 
 async function fetchXPublicPostMetadata(url, {signal} = {}) {

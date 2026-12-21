@@ -246,6 +246,9 @@ async function testXPostRepair(browser) {
     });
     await page.route(RESOLVER, route => { workerCalls++; return route.abort(); });
     await page.reload({waitUntil:'domcontentloaded'});
+    const beforeRepair = await page.evaluate(() => view(state.items[0]));
+    assert.equal(beforeRepair.sourceLabel, 'X・@example');
+    assert.equal(beforeRepair.by, '@example');
     await openCare(page);
     await page.locator('#careRun').click();
     await page.waitForFunction(expected => {
@@ -256,6 +259,9 @@ async function testXPostRepair(browser) {
     assert.equal(saved.url, sharedUrl);
     assert.equal(saved.title, 'Example (@example) on X: "投稿の本文です。 次の段落 & 内容。"');
     assert.equal(saved.descriptionSource, 'x-oembed-post');
+    const afterRepair = await page.evaluate(() => view(state.items[0]));
+    assert.equal(afterRepair.sourceLabel, 'X・Example');
+    assert.equal(afterRepair.by, 'Example(@example)');
     assert.equal(saved.note, 'Keep personal note 0');
     assert.equal(embedCalls, 1);
     assert.equal(workerCalls, 0);

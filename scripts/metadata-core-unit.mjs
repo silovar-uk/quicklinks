@@ -189,6 +189,38 @@ assert.equal(xResult.data.description, '実際の本文です。 続きの文章
 assert.equal(xResult.data.descriptionSource, 'x-oembed-post');
 assert.equal(xResult.data.title, 'Example (@example) on X: "実際の本文です。 続きの文章です。"');
 assert.equal(api('view')({url:sharedXUrl, ...xResult.data}).title, xResult.data.description);
+// Account identity is visible even for already-saved generic titles or
+// a new save whose metadata request failed. Never display a generic X as the author.
+const display = api('view');
+const actualX = display({url:sharedXUrl,...xResult.data,note:'自分メモ'});
+assert.equal(actualX.by,'Example(@example)');
+assert.equal(actualX.sourceLabel,'X・Example');
+assert.equal(actualX.desc,'自分メモ');
+const genericX = display({url:'https://x.com/ai_yamasaki/status/2133565309131063745?a=share',title:'X',description:xError,note:'自分メモ'});
+assert.equal(genericX.title,'@ai_yamasaki');
+assert.equal(genericX.by,'@ai_yamasaki');
+assert.equal(genericX.sourceLabel,'X・@ai_yamasaki');
+assert.equal(genericX.desc,'自分メモ');
+assert.equal(api('xAccountTitleFallback')('x.com',sharedXUrl),'@example');
+assert.equal(api('looksPlaceholder')('@example',sharedXUrl),true,'account fallback stays eligible for repair');
+assert.equal(api('xAccountTitleFallback')('自分で付けたタイトル',sharedXUrl),'自分で付けたタイトル');
+const secondX = display({url:'https://x.com/exceedsystem/status/2134553984266604983?s=46',title:'x.com',description:'保存済みの投稿本文です。',descriptionSource:'x-oembed-post'});
+assert.equal(secondX.title,'保存済みの投稿本文です。');
+assert.equal(secondX.sourceLabel,'X・@exceedsystem');
+assert.equal(display({url:sharedXUrl,title:'自分で付けたタイトル'}).title,'自分で付けたタイトル');
+assert.equal(display({url:sharedXUrl,title:'Xユーザーの山崎さん：「従来の投稿本文」 / X'}).sourceLabel,'X・山崎');
+assert.equal(display({url:'https://mobile.twitter.com/example/status/1234567890',title:'Twitter'}).by,'@example');
+assert.equal(display({url:'https://x.com/i/web/status/1234567890',title:'X'}).by,'','unknown account must not be invented');
+assert.equal(display({url:'https://x.com/i/web/status/1234567890',title:'山崎 on X: "本文"'}).by,'山崎');
+assert.equal(display({url:'https://x.com/example',title:'X'}).by,'@example');
+assert.equal(display({url:'https://x.com/home',title:'X'}).by,'');
+assert.equal(display({url:sharedXUrl,title:'X (@example) on X: "本文"'}).by,'@example');
+const idOnlyUrl='https://x.com/i/web/status/1234567890';
+const idOnlyOfficial=api('parseXEmbedMetadata')({url:idOnlyUrl,author_name:'山崎',author_url:'https://twitter.com/example',html:xFixtureHtml},idOnlyUrl);
+assert.equal(display(idOnlyOfficial).by,'山崎(@example)');
+const idOnlyPublic=api('parseXPublicPostMetadata')({code:200,tweet:{id:'1234567890',url:idOnlyUrl,text:'本文',author:{name:'X',screen_name:'example'}}},idOnlyUrl);
+assert.equal(display(idOnlyPublic).by,'@example');
+assert.equal(display(idOnlyPublic).title,'本文');
 assert.equal(resolverCalls, beforeXResolver, 'X oEmbed succeeds before generic metadata');
 assert.equal(xEmbedCalls, 1);
 assert.equal((await api('fetchPageMetadata')(sharedXUrl)).cacheHit, true);
