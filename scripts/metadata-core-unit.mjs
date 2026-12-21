@@ -30,7 +30,7 @@ class FixtureDOMParser {
     return { querySelector: selector => selector === 'blockquote.twitter-tweet p' ? body : null };
   }
 }
-const fakeFetch = async rawUrl => {
+const fakeFetch = async (rawUrl, options={}) => {
   const url = String(rawUrl);
   if (url.startsWith('https://publish.x.com/oembed?')) {
     xEmbedCalls++;
@@ -45,6 +45,10 @@ const fakeFetch = async rawUrl => {
   }
   if (url.startsWith('https://api.fxtwitter.com/')) {
     xPublicCalls++;
+    if (url === 'https://api.fxtwitter.com/example/status/1234567890') {
+      assert.equal(options.cache,'no-store','explicit refresh bypasses HTTP cache');
+      return Response.json({code:200,tweet:{id:'1234567890',url:xUrl,text:'実際の本文です。 続きの文章です。',author:{name:'Renamed account',screen_name:'example'}}});
+    }
     if (url === 'https://api.fxtwitter.com/example/status/333') return Response.json({code:200,tweet:{id:'333',url:alternateXUrl,text:'別経路から取得した投稿本文。',author:{name:'Example',protected:false}}});
     return new Response('Unavailable',{status:404});
   }
@@ -250,6 +254,13 @@ assert.equal(api('parseXPublicPostMetadata')({code:200,tweet:{id:'999',url:alter
 assert.equal(api('parseXPublicPostMetadata')({code:200,tweet:{id:'333',url:alternateXUrl,text:'private',author:{protected:true}}},alternateXUrl),null);
 assert.equal(api('looksPlaceholder')('Example (@example) on X',alternateXUrl),true);
 
+const renamedResult=await api('fetchPageMetadata')(sharedXUrl,{force:true});
+assert.equal(renamedResult.data.xAccount.name,'Renamed account');
+assert.equal(renamedResult.data.description,xResult.data.description,'name can change without a body change');
+assert.equal(display({...renamedResult.data,title:'Custom title'}).by,'Renamed account(@example)');
+assert.equal(api('mergeXAccount')(renamedResult.data.xAccount,{postId:'1234567890',name:'',handle:'example',fetchedAt:new Date(Date.now()+1000).toISOString()},sharedXUrl).name,'Renamed account','no-name response must not erase a known name');
+assert.equal(api('normalizeXAccount')(renamedResult.data.xAccount,'https://x.com/example/status/999'),null,'account must not leak between posts');
+assert.equal(api('normalizeLinkItems')([{...renamedResult.data,id:'renamed'}])[0].xAccount.name,'Renamed account');
 api("RF.day = '2000-01-01'; RF.used = 20; RF.blockedUntil = null;");
 assert.equal(api('refetchBlocked()'), false);
 assert.equal(api('RF.used'), 0, 'budget resets at local midnight without reload');
@@ -288,6 +299,7 @@ fetchPageMetadata = (url,{signal}={}) => {
   return new Promise(resolve=>{uiResolve=resolve});
 };
 `);
+api(section('function applyXAccountMetadata(', 'function applyVideoMetadata('));
 api(section('function abortFetchController()', 'function setStatus('));
 api(section('function setDescriptionField(', 'function checkDup('));
 api(section('async function startFetch()', 'function showDiff('));
@@ -305,6 +317,7 @@ const storedLink=api('state.items[0]');
 assert.equal(storedLink.description,uiMeta.description);
 assert.equal(storedLink.title,uiMeta.title);
 assert.equal(storedLink.note,'個人メモ');
+assert.equal(storedLink.xAccount.name,'Example');
 assert.equal(api('uiRequestCount'),1,'no duplicate on save');
 elements.linkSheet.open=true;
 api("F.mode='edit'; F.id=state.items[0].id");
@@ -312,13 +325,19 @@ const refreshPromise=api('refetchInSheet()');
 assert.ok(api('F.refetching'), 'save is locked during an explicit refresh');
 await api('saveLink()');
 assert.equal(elements.linkSheet.open,true,'pressing save before metadata arrives cannot close the form');
-const newMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Example','取り直した新しい本文。','x-fxtwitter');
+const newMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'New account name','取り直した新しい本文。','x-fxtwitter');
 api('uiResolve')({ok:true,status:'complete',data:newMeta});
 await refreshPromise;
 assert.equal(api('F.refetching'),null);
 assert.equal(api('lastDiff.autoApplied'),true);
 assert.equal(elements.fTitle.value,newMeta.title,'fresh title is already in the form');
 assert.equal(elements.fDescription.value,newMeta.description,'fresh body is already in the form');
+assert.equal(api('F.xAccount.name'),'New account name','fresh author immediately reflected');
+assert.equal(api('state.items[0].xAccount.name'),'Example','stored author remains unchanged until Save');
+api('applyRefetchChoice')('xAccount',false);
+assert.equal(api('F.xAccount.name'),'Example');
+api('applyRefetchChoice')('xAccount',true);
+
 assert.equal(api('state.items[0].description'),uiMeta.description,'nothing is committed until Save');
 api('applyRefetchChoice')('title',false);
 assert.equal(elements.fTitle.value,uiMeta.title,'unchecking restores previous title');
@@ -330,6 +349,21 @@ await api('saveLink()');
 assert.equal(api('state.items[0].title'),newMeta.title,'direct save commits the new title');
 assert.equal(api('state.items[0].description'),newMeta.description,'direct save commits the new body');
 assert.equal(api('state.items[0].note'),'個人メモ');
+assert.equal(api('state.items[0].xAccount.name'),'New account name');
+assert.equal(display({...api('state.items[0]'),title:'ユーザーが編集したタイトル'}).by,'New account name(@example)');
+
+elements.linkSheet.open=true;
+api('F.mode="edit"; F.id=state.items[0].id');
+elements.fTitle.value='ユーザーのタイトル';
+const nameOnly=api('refetchInSheet()');
+const nameOnlyMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Second rename',newMeta.description,'x-fxtwitter');
+api('uiResolve')({ok:true,status:'complete',data:nameOnlyMeta});
+await nameOnly;
+api('applyRefetchChoice')('title',false);
+await api('saveLink()');
+assert.equal(api('state.items[0].title'),'ユーザーのタイトル');
+assert.equal(api('state.items[0].xAccount.name'),'Second rename');
+assert.equal(display(api('state.items[0]')).sourceLabel,'X・Second rename');
 elements.linkSheet.open=true;
 api('F.mode="edit"; F.id=state.items[0].id');
 const partialRefresh = api('refetchInSheet()');
@@ -337,6 +371,7 @@ api('uiResolve')({ok:true,status:'partial',data:{title:'更新したタイトル
 await partialRefresh;
 assert.equal(elements.fTitle.value,'更新したタイトル');
 assert.equal(elements.fDescription.value,newMeta.description,'partial response does not clear previous body');
+assert.equal(api('F.xAccount.name'),'Second rename','partial response does not clear previous account');
 
 // An in-flight request that outlasts the capped wait must survive the save.
 elements.fUrl.value='https://x.com/example/status/556?s=46';
@@ -353,6 +388,7 @@ api('uiResolve')({ok:true,status:'complete',data:delayedMeta});
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(api('state.items[0].description'),delayedMeta.description);
 assert.equal(api('state.items[0].title'),delayedMeta.title);
+assert.equal(api('state.items[0].xAccount.name'),'Example');
 sandbox.setTimeout=originalTimer;
 
 console.log('metadata core unit regression: PASS');

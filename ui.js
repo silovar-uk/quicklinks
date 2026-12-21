@@ -206,6 +206,14 @@ function videoCardHtml(video,url,{thumb=true,chapters=false}={}) {
   const chapterList=chapters&&v.chapters.length ? '<div class="video-chapters"><h3>投稿者のチャプター</h3>'+v.chapters.map(c=>'<a class="video-chapter" href="https://www.youtube.com/watch?v='+encodeURIComponent(v.id)+'&amp;t='+c.seconds+'s" target="_blank" rel="noopener"><span>'+escapeHtml(formatVideoDuration(c.seconds)||'0:00')+'</span>'+escapeHtml(c.title)+'</a>').join('')+'</div>' : '';
   return '<span class="video-card">'+image+'<span class="video-facts">'+facts.map(x=>'<span>'+escapeHtml(x)+'</span>').join('')+'</span></span>'+chapterList;
 }
+function applyXAccountMetadata(item,data) {
+  const fetched = xAccountFromMetadata(data,item.url);
+  if (!fetched) return false;
+  const next = mergeXAccount(xAccountForItem(item),fetched,item.url);
+  if (sameXAccount(normalizeXAccount(item.xAccount,item.url),next)) return false;
+  item.xAccount = next;
+  return true;
+}
 function applyVideoMetadata(item,data) {
   const video=mergeVideoMetadata(item.video,data?.video,item.url);
   if(!video || JSON.stringify(video)===JSON.stringify(item.video||null))return false;
@@ -715,8 +723,9 @@ async function startCareRun() {
       renderCare();
       continue;
     }
-    const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt, video: item.video || null };
+    const before = { id: item.id, title: item.title, description: item.description, descriptionSource: item.descriptionSource, descriptionUpdatedAt: item.descriptionUpdatedAt, video: item.video || null, xAccount:item.xAccount || null };
     let changedTitle = false, changedDescription = false;
+    const changedAccount=applyXAccountMetadata(item,r.data);
     if (looksPlaceholder(item.title, item.url) && r.data.title) { item.title = r.data.title; changedTitle = true; }
     if ((needsLinkDescriptionRepair(item) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
       item.description = r.data.description;
@@ -725,13 +734,13 @@ async function startCareRun() {
       changedDescription = true;
     }
     const changedVideo=applyVideoMetadata(item,r.data);
-    if (changedTitle || changedDescription || changedVideo) {
+    if (changedTitle || changedDescription || changedVideo || changedAccount) {
       RF.batch.push(before);
       item.updatedAt = new Date().toISOString();
       changed = true;
       save(); // 一括処理の途中でタブが閉じても、完了分を失わない
     }
-    CARE.log.push({ ok: changedTitle || changedDescription || changedVideo, name: view(item).title.slice(0, 30), msg: changedTitle || changedDescription || changedVideo ? [changedTitle && 'タイトル', changedDescription && '説明',changedVideo&&'動画情報'].filter(Boolean).join('と') + 'を入れました' : '変更なし' });
+    CARE.log.push({ ok: changedTitle || changedDescription || changedVideo || changedAccount, name: view(item).title.slice(0, 30), msg: changedTitle || changedDescription || changedVideo || changedAccount ? [changedTitle && 'タイトル', changedDescription && '説明',changedVideo&&'動画情報',changedAccount&&'アカウント名'].filter(Boolean).join('と') + 'を入れました' : '変更なし' });
     RF.pos += 1;
     saveRF();
     renderCare();
@@ -743,7 +752,7 @@ async function startCareRun() {
 }
 function undoCare() {
   if (!RF.batch || !RF.batch.length) return;
-  RF.batch.forEach(b => { const item = find('link', b.id); if (item) { item.title = b.title; item.description = b.description || ''; item.descriptionSource = b.descriptionSource || ''; item.descriptionUpdatedAt = b.descriptionUpdatedAt || null; item.video=b.video||null; item.updatedAt = new Date().toISOString(); } });
+  RF.batch.forEach(b => { const item = find('link', b.id); if (item) { item.title = b.title; item.description = b.description || ''; item.descriptionSource = b.descriptionSource || ''; item.descriptionUpdatedAt = b.descriptionUpdatedAt || null; item.video=b.video||null; item.xAccount=b.xAccount||null; item.updatedAt = new Date().toISOString(); } });
   RF.batch = [];
   saveRF();
   CARE.log = [];
@@ -894,10 +903,10 @@ function openDetail(kind, id) {
 // 束のカードの「説明がありません。ページ情報を取り直す」用。空いている所だけ静かに埋める(差分は出さない)
 async function refetchQuiet(item) {
   let r;
-  try { r = await fetchPageMetadata(item.url, {}); }
+  try { r = await fetchPageMetadata(item.url, {force:!!xPostIdentity(item.url)}); }
   catch { toast('取り直せませんでした'); return; }
   if (!r.ok) { if (r.reason !== 'login') markFetchFailed(item.id); toast(fetchFailureText(r.reason)); return; }
-  let changed = false;
+  let changed = applyXAccountMetadata(item,r.data);
   if ((needsLinkDescriptionRepair(item) || (r.data.source === 'article-catalog' && item.descriptionSource !== 'article-catalog')) && r.data.description) {
     item.description = r.data.description;
     item.descriptionSource = String(r.data.descriptionSource || r.data.source || r.data.provider || '');
@@ -1187,7 +1196,7 @@ function renderSaveTargetCard() {
   $('fUrlEdit').hidden = !$('fUrlField').hidden;
   if (!ok) return;
   const rawTitle = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
-  const preview = view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource});
+  const preview = view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource,xAccount:F.xAccount});
   $('fPageKicker').textContent = preview.src === 'X' ? preview.sourceLabel : `${preview.src}・${hostOf(url) || url}`;
   $('fPageTitle').textContent = preview.src === 'X' ? preview.title : rawTitle;
   $('fPageUrl').textContent = url;
@@ -1247,6 +1256,8 @@ async function startFetch() {
   const filledTitle = (!$('fTitle').value || looksPlaceholder($('fTitle').value, url) || ((articleSource || isVerifiedXPostDescription(r.data)) && bookmarkletTitle)) && !!r.data.title;
   const filledDescription = (isVerifiedXPostDescription(r.data) || needsDescriptionRepair($('fDescription').value, $('fTitle').value) || (articleSource && bookmarkletDescription)) && !!r.data.description;
   F.video=mergeVideoMetadata(F.video,r.data.video,url);
+  const fetchedAccount=xAccountFromMetadata(r.data,url);
+  if (fetchedAccount) F.xAccount=mergeXAccount(F.xAccount,fetchedAccount,url);
   if (filledTitle) { $('fTitle').value = r.data.title; F.autoTitle = r.data.title; }
   if (filledDescription) setDescriptionField(r.data.description, r.data.descriptionSource || r.data.source || r.data.provider || '');
   renderSaveTargetCard();
@@ -1279,13 +1290,15 @@ async function refetchInSheet() {
       return;
     }
     const cur = { title: $('fTitle').value, autoTitle:F.autoTitle, description: $('fDescription').value,
-      descriptionSource:F.descriptionSource, descriptionUpdatedAt:F.descriptionUpdatedAt, video:F.video };
+      descriptionSource:F.descriptionSource, descriptionUpdatedAt:F.descriptionUpdatedAt, video:F.video,
+      xAccount:normalizeXAccount(F.xAccount,url) || xAccountForItem({url,title:$('fTitle').value}) };
     const got = { ...r.data, title: r.data.title && !looksSuspicious({title:r.data.title}) ? r.data.title : '',
       description:normalizeFetchedDescription(url,r.data.description),
-      video:r.data.video ? mergeVideoMetadata(cur.video,r.data.video,url) : null };
+      video:r.data.video ? mergeVideoMetadata(cur.video,r.data.video,url) : null,
+      xAccount:xAccountFromMetadata(r.data,url) ? mergeXAccount(cur.xAccount,xAccountFromMetadata(r.data,url),url) : null };
     F.refetchDiff = {url,cur,got,fetchedAt:new Date().toISOString()};
     F.got = got;
-    for (const field of ['title','description','video']) applyRefetchChoice(field,true);
+    for (const field of ['title','description','video','xAccount']) applyRefetchChoice(field,true);
     $('fStatus').hidden = true;
     showDiff({ heading: '取り直したページ情報', cur, got, titleDefault:true, autoApplied:true });
   } catch (error) {
@@ -1306,6 +1319,8 @@ function applyRefetchChoice(field, checked) {
   } else if (field === 'description' && got.description && got.description !== cur.description) {
     if (checked) setDescriptionField(got.description,got.descriptionSource || got.source || got.provider || '',fetchedAt);
     else setDescriptionField(cur.description,cur.descriptionSource,cur.descriptionUpdatedAt);
+  } else if (field === 'xAccount' && got.xAccount) {
+    F.xAccount = checked ? got.xAccount : cur.xAccount;
   } else if (field === 'video' && got.video && JSON.stringify(got.video) !== JSON.stringify(cur.video||null)) {
     F.video = checked ? got.video : cur.video;
   }
@@ -1320,11 +1335,13 @@ function diffHtml(cur, got, { heading, titleDefault, autoApplied = false }) {
   const t = got.title && got.title !== cur.title;
   const d = got.description && got.description !== cur.description;
   const video = got.video && JSON.stringify(got.video)!==JSON.stringify(cur.video||null);
-  if (!t && !d && !video) return `<h3>${escapeHtml(heading)}</h3><p class="diff-note">いまの内容と同じでした。</p>`;
+  const account=got.xAccount && !sameXAccount(got.xAccount,cur.xAccount);
+  if (!t && !d && !video && !account) return `<h3>${escapeHtml(heading)}</h3><p class="diff-note">いまの内容と同じでした。</p>`;
   return `<h3>${escapeHtml(heading)}</h3>` +
     (autoApplied ? '<p class="diff-note">フォームに反映済みです。保存で確定します。チェックを外すとその項目を元に戻せます。</p>' : '') +
     (t ? `<div class="diff-item"><label><input type="checkbox" id="dTitle" ${titleDefault ? 'checked' : ''}><span><b>タイトル</b>を「${escapeHtml(got.title)}」にする</span></label><span class="was">${autoApplied ? '変更前' : 'いま'}：<s>${escapeHtml(cur.title || '(空)')}</s></span></div>` : '') +
     (d ? `<div class="diff-item"><label><input type="checkbox" id="dDescription" checked><span><b>ページの説明</b>を更新する</span></label><span class="was">取得：${escapeHtml(got.description)}</span>${cur.description ? `<span class="was">${autoApplied ? '変更前' : 'いま'}：<s>${escapeHtml(cur.description)}</s></span>` : ''}</div>` : '') +
+    (account ? `<div class="diff-item"><label><input type="checkbox" id="dXAccount" checked><span><b>アカウント名</b>を「${escapeHtml(xAccountLabel(got.xAccount))}」にする</span></label><span class="was">${autoApplied ? '変更前' : 'いま'}：<s>${escapeHtml(xAccountLabel(cur.xAccount) || '(未取得)')}</s></span></div>` : '') +
     (video?`<div class="diff-item"><label><input type="checkbox" id="dVideo" checked><span><b>動画情報</b>を更新する</span></label></div>`:"")+
     (autoApplied ? '<p class="diff-note">自分メモは変更しません。</p>' : `<div class="m-row"><button class="btn primary" type="button" id="dApply">フォームに反映</button><span class="diff-note">自分メモは変更しません。保存するまで確定しません</span></div>`);
 }
@@ -1334,6 +1351,7 @@ function applyDiff() {
   if ($('dTitle')?.checked) $('fTitle').value = g.title;
   if ($('dDescription')?.checked) setDescriptionField(g.description, g.descriptionSource || g.source || g.provider || '');
   if ($('dVideo')?.checked) F.video=mergeVideoMetadata(F.video,g.video,$('fUrl').value);
+  if ($('dXAccount')?.checked) F.xAccount=mergeXAccount(F.xAccount,g.xAccount,$('fUrl').value);
   renderSaveTargetCard();
   $('fDiff').hidden = true;
   toast('フォームに反映しました。自分メモはそのままです');
@@ -1349,6 +1367,7 @@ function handleBookmarklet(bm) {
   F.mode = 'edit'; F.id = dup.id; $('fFav').checked = isFavorite(dup); setCat(dup.projectName);
   $('fTitle').value = dup.title; $('fNote').value = dup.note;
   F.video=normalizeVideo(dup.video,dup.url);
+  F.xAccount=xAccountForItem(dup);
   setDescriptionField(dup.description, dup.descriptionSource, dup.descriptionUpdatedAt);
   setStatus('warn', `<span class="grow">保存済みのリンクです（${escapeHtml(dup.projectName || '未分類')}）。表示中のページ情報だけ更新できます。自分メモは変更しません。</span>`);
   F.got = { title: bm.title, description: normalizeFetchedDescription(bm.url, bm.description), source: 'bookmarklet' };
@@ -1359,6 +1378,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   abortFetchController();
   const it = id ? find('link', id) : null;
   F.video=normalizeVideo(it?.video,it?.url);
+  F.xAccount=it ? xAccountForItem(it) : null;
   $('linkSheetTitle').textContent = mode === 'edit' ? 'リンクを編集' : bm ? 'このページを保存' : 'リンクを保存';
   $('fUrl').value = it ? it.url : (bm ? bm.url : url);
   $('fTitle').value = it ? xAccountTitleFallback(it.title,it.url) : '';
@@ -1405,7 +1425,7 @@ async function enrichSavedLink(id, pending = null, autoTitle = '') {
   const latest = find('link', id);
   if (!latest || latest.archived || latest.url !== requestUrl) return;
 
-  let changed = false;
+  let changed = applyXAccountMetadata(latest,r.data);
   if ((looksPlaceholder(latest.title, latest.url) || (isVerifiedXPostDescription(r.data) && autoTitle && latest.title === autoTitle)) && r.data.title && latest.title !== r.data.title && !looksSuspicious(r.data)) {
     latest.title = r.data.title;
     changed = true;
@@ -1470,9 +1490,9 @@ async function saveLink() {
   let item;
   if (F.mode === 'edit') {
     item = find('link', F.id);
-    Object.assign(item, { url, title, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', updatedAt: new Date().toISOString() });
+    Object.assign(item, { url, title, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), xAccount:normalizeXAccount(F.xAccount,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', updatedAt: new Date().toISOString() });
   } else {
-    item = { id: uid('link'), title, url, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', favoriteExpiry: null, addedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), lastClickedAt: null, clickCount: 0, clickHistory: [], archived: false };
+    item = { id: uid('link'), title, url, projectName, description: $('fDescription').value, descriptionSource: F.descriptionSource, descriptionUpdatedAt: F.descriptionUpdatedAt, video:normalizeVideo(F.video,url), xAccount:normalizeXAccount(F.xAccount,url), note: $('fNote').value, isFavorite: $('fFav').checked, favoriteType: $('fFav').checked ? 'normal' : 'none', favoriteExpiry: null, addedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), lastClickedAt: null, clickCount: 0, clickHistory: [], archived: false };
     state.items.unshift(item);
   }
   state.projects = normalizeProjects(state.projects, state.items);
@@ -1984,7 +2004,7 @@ function acceptUrl() {
   }
   checkDup(); renderSaveTargetCard(); if (F.mode === 'add') startFetch();
 }
-$('fUrl').addEventListener('input', () => { $('fUrlError').hidden = true; if (F.refetchDiff && F.refetchDiff.url !== $('fUrl').value.trim()) { F.refetchDiff = null; $('fDiff').hidden = true; } renderSaveTargetCard(); });
+$('fUrl').addEventListener('input', () => { $('fUrlError').hidden = true; if (F.xAccount && !normalizeXAccount(F.xAccount,$('fUrl').value.trim())) F.xAccount=null; if (F.refetchDiff && F.refetchDiff.url !== $('fUrl').value.trim()) { F.refetchDiff = null; $('fDiff').hidden = true; } renderSaveTargetCard(); });
 $('fUrl').addEventListener('change', acceptUrl);
 $('fUrl').addEventListener('paste', () => setTimeout(acceptUrl, 0));
 $('fPaste').addEventListener('click', async () => {
@@ -1998,7 +2018,7 @@ $('fPaste').addEventListener('click', async () => {
 // スマホのURL欄は「完了」キー。押したらキーボードを閉じて引き出しを見せる(閉じるとchangeが走り、重複の確認と取得が始まる)
 $('fUrl').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && hand()) { e.preventDefault(); e.target.blur(); } });
 $('fDiff').addEventListener('change', e => {
-  const fields = {dTitle:'title',dDescription:'description',dVideo:'video'};
+  const fields = {dTitle:'title',dDescription:'description',dVideo:'video',dXAccount:'xAccount'};
   if (F.refetchDiff && fields[e.target.id]) applyRefetchChoice(fields[e.target.id],e.target.checked);
 });
 $('fSave').addEventListener('click', saveLink);

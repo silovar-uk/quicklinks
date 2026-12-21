@@ -6,7 +6,7 @@ const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const sync=read('sync.js'),core=read('core.js');
 const slice=(s,a,b)=>{const start=s.indexOf(a),end=s.indexOf(b,start);assert.ok(start>=0&&end>start);return s.slice(start,end);};
-const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery};")();
+const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(core,"function cleanText(","function safeHttpUrl(")+slice(core,"function xPostIdentity(","function makeXPostMetadata(")+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function linkItem(","  function promptItem(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery,linkItem};")();
 const rebase=new Function(slice(core,"function equalLocal(","function rebaseLocalNames(")+"return rebaseLocalRecords")();
 const A={id:"a",title:"A",url:"https://example.com/a",projectName:"未分類",note:"",favoriteType:"none",favoriteExpiry:null}, B={...A,id:"b",title:"B",url:"https://example.com/b"};
 const p=(links,tombstones={links:{},prompts:{},thoughts:{}})=>({links,prompts:[],thoughts:[],projects:[],promptCategories:[],projectColors:{},tombstones});
@@ -28,3 +28,18 @@ test('one click restores incomplete record visibly without inventing original UR
 
 test('partial legacy record never clears known title URL note or favorite',()=>{const a={...A,note:'important',favoriteType:'normal'},broken={id:a.id,description:'retained'};for(const [l,r] of [[a,broken],[broken,a],[null,broken]]){const x=f.mergePayload(p([a]),p(l?[l]:[]),p(r?[r]:[])).merged.links[0];for(const k of ['title','url','note','favoriteType'])assert.equal(x[k],a[k]);}});
 test('24 provisional items survive repeated recovery and partial upgrade plus remote additions',()=>{const groups=Array.from({length:24},(_,i)=>{const entry={kind:'links',reason:'missing-url',record:{id:'old-'+i,description:i===23?'':'saved description '+i}};return {key:f.recoveryKey(entry),entry,entries:[entry]};});const sources={records:[],cache:{}},first=f.planRecovery(groups,[A],sources,{});assert.equal(first.added.length,24);assert.equal(first.provisional,24);assert.equal(f.planRecovery(groups,[A,...first.added],sources,{}).added.length,0);const records=groups.slice(0,12).map(g=>({...g.entry.record,title:'Recovered',url:'https://example.com/'+g.entry.record.id}));const upgrade=f.planRecovery(groups,[A,...first.added],{records,cache:{}},{});assert.equal(upgrade.updated.length,12);const updated=new Map(upgrade.updated.map(x=>[x.id,x])),after=[A,...first.added.map(x=>updated.get(x.id)||x)];const recovery=groups.map(x=>x.entry);const merged=f.mergePayload({...p([A]),recovery},{...p(after),recoveryResolved:upgrade.resolved},{...p([A,B]),recovery}).merged;assert.equal(merged.links.length,26);assert.equal(merged.recovery.length,12);});
+
+test('X account metadata survives sync, title edits and older replicas',()=>{
+  const old={...A,url:'https://x.com/example/status/123',xAccount:{postId:'123',name:'Old name',handle:'example',fetchedAt:'2026-12-20T00:00:00Z'}};
+  const fresh={...old,xAccount:{...old.xAccount,name:'New name',fetchedAt:'2026-12-21T00:00:00Z'}};
+  const legacy={...old,title:'Custom title'};delete legacy.xAccount;
+  assert.equal(f.linkItem(fresh).xAccount.name,'New name');
+  const merged=f.mergePayload(p([old]),p([fresh]),p([legacy]));
+  assert.equal(merged.conflicts.length,0);
+  assert.equal(merged.merged.links[0].xAccount.name,'New name');
+  assert.equal(merged.merged.links[0].title,'Custom title');
+  const partial={...fresh,xAccount:{...fresh.xAccount,name:'',fetchedAt:'2026-12-22T00:00:00Z'}};
+  const kept=f.mergePayload(p([old]),p([fresh]),p([partial]));
+  assert.equal(kept.merged.links[0].xAccount.name,'New name');
+  assert.equal(f.linkItem({...fresh,url:'https://x.com/example/status/999'}).xAccount,undefined);
+});

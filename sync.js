@@ -114,6 +114,7 @@
       descriptionSource: String(x.descriptionSource || ''),
       descriptionUpdatedAt: x.descriptionUpdatedAt || null,
       video: typeof normalizeVideo === 'function' ? normalizeVideo(x.video,x.url) : (x.video || null),
+      ...(typeof normalizeXAccount === 'function' && normalizeXAccount(x.xAccount,x.url) ? {xAccount:normalizeXAccount(x.xAccount,x.url)} : {}),
       note: String(x.note || ''),
       addedAt: x.addedAt || null,
       updatedAt: x.updatedAt || x.addedAt || null,
@@ -313,6 +314,12 @@
       out.descriptionUpdatedAt = desc.descriptionUpdatedAt || null;
       const vids=[local,remote,base].map(x=>x?.video).filter(Boolean).sort((a,b)=>Date.parse(b.fetchedAt||0)-Date.parse(a.fetchedAt||0));
       out.video=typeof normalizeVideo==='function' ? vids.map(v=>normalizeVideo(v,out.url)).find(Boolean)||null : vids[0]||null;
+      // Account names are fetched metadata, never a conflict or deletion when an older replica lacks the field.
+      if (typeof normalizeXAccount==='function') {
+        const accounts=[base,remote,local].map(x=>normalizeXAccount(x?.xAccount,out.url)).filter(Boolean)
+          .sort((a,b)=>(Date.parse(a.fetchedAt)||0)-(Date.parse(b.fetchedAt)||0));
+        if(accounts.length) out.xAccount=accounts.reduce((a,b)=>mergeXAccount(a,b,out.url),null);
+      }
       out.addedAt = earlier(local?.addedAt, remote?.addedAt) || base?.addedAt || null;
       out.updatedAt = later(local?.updatedAt, remote?.updatedAt) || base?.updatedAt || null;
       out.lastClickedAt = later(local?.lastClickedAt, remote?.lastClickedAt) || base?.lastClickedAt || null;

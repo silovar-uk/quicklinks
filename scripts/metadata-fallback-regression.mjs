@@ -291,7 +291,7 @@ async function testXNewSaveAndRefetch(browser) {
       const body = publicCalls === 1 ? originalBody : updatedBody;
       await new Promise(resolve=>setTimeout(resolve,300));
       return route.fulfill({status:200,headers:{'content-type':'application/json','access-control-allow-origin':'*'},
-        body:JSON.stringify({code:200,tweet:{id:'444',url:postUrl,text:body,author:{name:'Example',protected:false}}})});
+        body:JSON.stringify({code:200,tweet:{id:'444',url:postUrl,text:body,author:{name:publicCalls === 1 ? 'Example' : 'Renamed account',protected:false}}})});
     });
     // Save before either provider returns. The save flow must not cancel it.
     await page.evaluate(url=>{openLinkSheet({url,initialCat:'未分類'});$('fNote').value='自分メモ';void saveLink();},sharedUrl);
@@ -304,12 +304,15 @@ async function testXNewSaveAndRefetch(browser) {
     assert.match(saved.title,/新規追加で取得する投稿本文/);
     assert.equal(saved.descriptionSource,'x-fxtwitter-post');
     assert.equal(saved.note,'自分メモ');
+    assert.equal(saved.xAccount.name,'Example');
     assert.equal(officialCalls,1);
     assert.equal(publicCalls,1);
     await page.evaluate(id=>{openLinkSheet({mode:'edit',id});void refetchInSheet();},saved.id);
     await page.locator('#dTitle').waitFor({state:'visible'});
     assert(await page.locator('#dTitle').isChecked(),'refetch selects the title even when the old one is valid');
     assert(await page.locator('#dDescription').isChecked(),'refetch selects the body');
+    assert(await page.locator('#dXAccount').isChecked(),'refetch selects the account name by default');
+    assert.match(await page.locator('#fPageKicker').innerText(),/Renamed account/);
     assert.equal(await page.locator('#dApply').count(),0,'no separate apply step');
     assert.match(await page.locator('#fTitle').inputValue(),/再取得で更新した投稿の本文/);
     assert.equal(await page.locator('#fDescription').inputValue(),updatedBody);
@@ -327,6 +330,7 @@ async function testXNewSaveAndRefetch(browser) {
     },updatedBody);
     const [updated]=await readLinks(page);
     assert.equal(updated.note,'自分メモ');
+    assert.equal(updated.xAccount.name,'Renamed account');
     assert.equal(updated.url,sharedUrl);
     assert.equal(publicCalls,2);
     return 'PASS';

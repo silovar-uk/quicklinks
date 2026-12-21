@@ -242,6 +242,7 @@ function normalizeLinkItems(list) {
         description: youtubeNoise(item.description) ? '' : String(item.description || ''),
         descriptionSource: youtubeNoise(item.description) ? '' : String(item.descriptionSource || ''),
         video: normalizeVideo(item.video, item.url),
+        ...(normalizeXAccount(item.xAccount,item.url) ? {xAccount:normalizeXAccount(item.xAccount,item.url)} : {}),
         descriptionUpdatedAt: item.descriptionUpdatedAt || null,
         note: String(item.note || ''),
         addedAt: item.addedAt || now,
@@ -499,27 +500,36 @@ function sourceOf(url) {
   return { src: '記事', kind: 'deep' };
 }
 
+// Legacy records encode the author in the automatically generated title.
+function xTitleParts(title,url) {
+  let handle = xPostIdentity(url)?.handle || xProfileHandle(url), name = '', m;
+  title = String(title || '').trim();
+  if (looksBlockedDescription(title)) title = '';
+  if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) {
+    name = m[1]; title = m[2] || '';
+  } else if ((m = title.match(/^(.+?)\s*\(@([A-Za-z0-9_]{1,15})\)\s*on X(?::\s*"([\s\S]*?)"?)?(?:\s*\/\s*X)?\s*$/i))) {
+    name = m[1]; handle = m[2]; title = m[3] || '';
+  } else if ((m = title.match(/^(.+?)\s+on X:\s*"([\s\S]*?)"?\s*$/i))) {
+    name = m[1]; title = m[2] || '';
+    if (!handle && /^@[A-Za-z0-9_]{1,15}$/.test(name)) handle = name.slice(1);
+  } else if ((m = title.match(/^Xの投稿[:：]\s*([\s\S]*)$/))) {
+    title = m[1];
+  } else if (xGenericTitle(title, url)) {
+    title = '';
+  }
+  name = xDisplayName(name, handle);
+  return {title,name,handle};
+}
 // 保存データはそのまま。表示するときだけ、Xの自動タイトルなどを整える
 function view(item) {
   let title = String(item.title || '').trim(), by = '', desc = String(item.note || visiblePageDescription(item) || '').trim(), m;
   const s = sourceOf(item.url);
   let sourceLabel = s.src;
   if (s.src === 'X') {
-    let handle = xPostIdentity(item.url)?.handle || xProfileHandle(item.url), name = '';
-    if (looksBlockedDescription(title)) title = '';
-    if ((m = title.match(/^X(?:ユーザー)?の(.+?)さん(?:[:：]\s*「([\s\S]*?)」?)?(?:\s*\/\s*X)?\s*$/))) {
-      name = m[1]; title = m[2] || '';
-    } else if ((m = title.match(/^(.+?)\s*\(@([A-Za-z0-9_]{1,15})\)\s*on X(?::\s*"([\s\S]*?)"?)?(?:\s*\/\s*X)?\s*$/i))) {
-      name = m[1]; handle = m[2]; title = m[3] || '';
-    } else if ((m = title.match(/^(.+?)\s+on X:\s*"([\s\S]*?)"?\s*$/i))) {
-      name = m[1]; title = m[2] || '';
-      if (!handle && /^@[A-Za-z0-9_]{1,15}$/.test(name)) handle = name.slice(1);
-    } else if ((m = title.match(/^Xの投稿[:：]\s*([\s\S]*)$/))) {
-      title = m[1];
-    } else if (xGenericTitle(title, item.url)) {
-      title = '';
-    }
-    name = xDisplayName(name, handle);
+    const parsed = xTitleParts(title,item.url);
+    title = parsed.title;
+    const account = normalizeXAccount(item.xAccount,item.url);
+    const {name,handle} = account || parsed;
     by = name ? name + (handle ? '(@' + handle + ')' : '') : handle ? '@' + handle : '';
     if (by) sourceLabel = 'X・' + cleanText(name || '@' + handle, 24);
     // 自分メモは本文として扱わない。本文なしでもURLから投稿者を表示する。
@@ -1121,6 +1131,42 @@ function xDisplayName(value, handle) {
     (handle && name.toLowerCase() === '@' + handle.toLowerCase()) ? '' : name;
 }
 
+// The account is independent from an editable title, and bound to its post ID.
+function normalizeXAccount(value,url) {
+  const post = xPostIdentity(url);
+  if (!post || !value || String(value.postId || '') !== post.id) return null;
+  const handle = /^[A-Za-z0-9_]{1,15}$/.test(value.handle || '') ? value.handle : '';
+  const name = xDisplayName(value.name,handle);
+  if (!name && !handle) return null;
+  return {postId:post.id,name,handle,fetchedAt:Number.isFinite(Date.parse(value.fetchedAt || '')) ? new Date(value.fetchedAt).toISOString() : null};
+}
+function xAccountForItem(item) {
+  const post=xPostIdentity(item?.url);
+  if (!post) return null;
+  const saved=normalizeXAccount(item.xAccount,item.url);
+  if(saved) return saved;
+  const {name,handle}=xTitleParts(item.title,item.url);
+  return normalizeXAccount({postId:post.id,name,handle},item.url);
+}
+function mergeXAccount(previous,incoming,url) {
+  const old=normalizeXAccount(previous,url), next=normalizeXAccount(incoming,url);
+  if (!next) return old;
+  if (old?.fetchedAt && (!next.fetchedAt || Date.parse(old.fetchedAt) > Date.parse(next.fetchedAt))) return old;
+  // A handle-only or partial response is not evidence that the display name vanished.
+  return {...next,name:next.name || old?.name || '',handle:next.handle || old?.handle || ''};
+}
+function xAccountFromMetadata(data,url) {
+  if (!isVerifiedXPostDescription(data) || xPostIdentity(data.url)?.id !== xPostIdentity(url)?.id) return null;
+  return normalizeXAccount(data.xAccount,url) || xAccountForItem(data);
+}
+function xAccountLabel(account) {
+  if (!account) return '';
+  return account.name ? account.name + (account.handle ? '(@'+account.handle+')' : '') : account.handle ? '@'+account.handle : '';
+}
+function sameXAccount(a,b) {
+  return (a?.postId || '') === (b?.postId || '') && (a?.name || '') === (b?.name || '') && (a?.handle || '') === (b?.handle || '');
+}
+
 function makeXPostMetadata(originalUrl, returned, name, text, source) {
   const post = xPostIdentity(originalUrl);
   if (!post || !returned || returned.id !== post.id) return null;
@@ -1132,6 +1178,7 @@ function makeXPostMetadata(originalUrl, returned, name, text, source) {
   const title = author && handle ? author + ' (@' + handle + ') on X: "' + preview + '"' :
     (author || handle) ? (author || '@' + handle) + ' on X: "' + preview + '"' : 'Xの投稿: ' + preview;
   return { url: originalUrl, title, description, domain: 'x.com', source,
+    xAccount: normalizeXAccount({postId:post.id,name:author,handle,fetchedAt:new Date().toISOString()},originalUrl),
     provider: source === 'x-oembed' ? 'X Publish' : 'FxEmbed', descriptionSource: source + '-post', confidence: 'high' };
 }
 
@@ -1151,7 +1198,7 @@ function parseXEmbedMetadata(payload, originalUrl) {
   return makeXPostMetadata(originalUrl, {...returned, handle: xProfileHandle(payload.author_url) || returned.handle}, payload.author_name, body.textContent, 'x-oembed');
 }
 
-async function fetchXEmbedMetadata(url, { signal } = {}) {
+async function fetchXEmbedMetadata(url, { signal, force = false } = {}) {
   const post = xPostIdentity(url);
   if (!post) return null;
   return withTimeoutSignal(RESOLVER_TIMEOUT, signal, async innerSignal => {
@@ -1160,7 +1207,7 @@ async function fetchXEmbedMetadata(url, { signal } = {}) {
     endpoint.searchParams.set('omit_script', 'true');
     endpoint.searchParams.set('hide_thread', 'true');
     const response = await fetch(endpoint.href, { method: 'GET', credentials: 'omit',
-      referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' }, signal: innerSignal });
+      cache: force ? 'no-store' : 'default', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' }, signal: innerSignal });
     if (!response.ok) throw new Error('X oEmbed HTTP ' + response.status);
     const data = parseXEmbedMetadata(await response.json(), url);
     if (!data) throw new Error('x_post_metadata_not_found');
@@ -1179,13 +1226,13 @@ function parseXPublicPostMetadata(payload, originalUrl) {
   return makeXPostMetadata(originalUrl, {...returned, handle}, tweet.author?.name, tweet.text, 'x-fxtwitter');
 }
 
-async function fetchXPublicPostMetadata(url, {signal} = {}) {
+async function fetchXPublicPostMetadata(url, {signal, force = false} = {}) {
   const post = xPostIdentity(url);
   if (!post) return null;
   return withTimeoutSignal(RESOLVER_TIMEOUT, signal, async innerSignal => {
     const endpoint = new URL((post.handle || 'i') + '/status/' + post.id, X_PUBLIC_POST_ENDPOINT);
     const response = await fetch(endpoint.href, {method:'GET', credentials:'omit',
-      referrerPolicy:'no-referrer', headers:{Accept:'application/json'}, signal:innerSignal});
+      cache:force?'no-store':'default', referrerPolicy:'no-referrer', headers:{Accept:'application/json'}, signal:innerSignal});
     if (!response.ok) throw new Error('X public post HTTP ' + response.status);
     const data = parseXPublicPostMetadata(await response.json(), url);
     if (!data) throw new Error('x_post_metadata_not_found');
@@ -1193,28 +1240,40 @@ async function fetchXPublicPostMetadata(url, {signal} = {}) {
   });
 }
 
-// Prefer the official service; after a short head start, hedge against mobile
-// browser CORS/network failures with the public, ID-verified JSON service.
-async function fetchXPostMetadata(url, {signal} = {}) {
+// For a deliberate refresh, try the public JSON author record first, rather
+// than an old cached embed. If a provider has text but no name, try the other.
+async function fetchXPostMetadata(url, {signal,force=false} = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort',abort,{once:true});
-  let timer, beginFallback, started = false;
+  const primary = force ? fetchXPublicPostMetadata : fetchXEmbedMetadata;
+  const secondary = force ? fetchXEmbedMetadata : fetchXPublicPostMetadata;
+  const options={signal:controller.signal,force};
+  let timer, beginFallback, started = false, partial=null;
+  const accept = data => {
+    if (data?.xAccount?.name) return data;
+    if (data) partial=partial || data;
+    beginFallback();
+    throw Error('x_author_name_missing');
+  };
   const fallback = new Promise((resolve,reject) => {
     beginFallback = () => {
       if (started) return;
       started = true;
-      fetchXPublicPostMetadata(url,{signal:controller.signal}).then(resolve,reject);
+      secondary(url,options).then(accept).then(resolve,reject);
     };
-    timer = setTimeout(beginFallback,700);
+    timer = setTimeout(beginFallback,force ? 1500 : 700);
   });
-  const official = fetchXEmbedMetadata(url,{signal:controller.signal}).catch(error => {
+  const first = primary(url,options).then(accept).catch(error => {
     beginFallback();
     throw error;
   });
   try {
-    return await Promise.any([official,fallback]);
+    return await Promise.any([first,fallback]);
+  } catch (error) {
+    if (partial && !signal?.aborted) return partial;
+    throw error;
   } finally {
     clearTimeout(timer);
     abort();
@@ -1575,7 +1634,7 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
   // Both providers receive the canonical public identity, not the share query.
   if (xPostIdentity(url)) {
     try {
-      const data = await fetchXPostMetadata(url, { signal });
+      const data = await fetchXPostMetadata(url, { signal, force });
       if (isVerifiedXPostDescription(data) && !looksSuspicious(data) && hasCompleteMetadata(data)) {
         writePageMetadataCache(url, data);
         return metadataFetchResult(data);
