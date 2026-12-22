@@ -220,7 +220,7 @@ async function testXPostRepair(browser) {
   const postUrl = 'https://x.com/example/status/1234567890';
   const sharedUrl = postUrl + '?a=share&s=46';
   const error = "JavaScript is not available. We’ve detected that JavaScript is disabled in this browser. Please enable JavaScript or switch to a supported browser to continue using x.com.";
-  const expected = '投稿の本文です。 次の段落 & 内容。';
+  const expected = '投稿の本文です。\n次の段落 & 内容。';
   let embedCalls = 0, workerCalls = 0;
   try {
     await seedLinks(page, 1);

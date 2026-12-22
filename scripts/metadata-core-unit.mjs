@@ -47,7 +47,7 @@ const fakeFetch = async (rawUrl, options={}) => {
     xPublicCalls++;
     if (url === 'https://api.fxtwitter.com/example/status/1234567890') {
       assert.equal(options.cache,'no-store','explicit refresh bypasses HTTP cache');
-      return Response.json({code:200,tweet:{id:'1234567890',url:xUrl,text:'実際の本文です。 続きの文章です。',author:{name:'Renamed account',screen_name:'example'}}});
+      return Response.json({code:200,tweet:{id:'1234567890',url:xUrl,text:'実際の本文です。\n続きの文章です。',author:{name:'Renamed account',screen_name:'example'}}});
     }
     if (url === 'https://api.fxtwitter.com/example/status/333') return Response.json({code:200,tweet:{id:'333',url:alternateXUrl,text:'別経路から取得した投稿本文。',author:{name:'Example',protected:false}}});
     return new Response('Unavailable',{status:404});
@@ -189,7 +189,7 @@ const beforeXResolver = resolverCalls;
 const xResult = await api('fetchPageMetadata')(sharedXUrl);
 assert.equal(xResult.status, 'complete');
 assert.equal(xResult.data.url, sharedXUrl, 'the saved URL is preserved');
-assert.equal(xResult.data.description, '実際の本文です。 続きの文章です。');
+assert.equal(xResult.data.description, '実際の本文です。\n続きの文章です。');
 assert.equal(xResult.data.descriptionSource, 'x-oembed-post');
 assert.equal(xResult.data.title, 'Example (@example) on X: "実際の本文です。 続きの文章です。"');
 assert.equal(api('view')({url:sharedXUrl, ...xResult.data}).title, xResult.data.description);
@@ -200,6 +200,13 @@ const actualX = display({url:sharedXUrl,...xResult.data,note:'自分メモ'});
 assert.equal(actualX.by,'Example(@example)');
 assert.equal(actualX.sourceLabel,'X・Example');
 assert.equal(actualX.desc,'自分メモ');
+const longText='本文の冒頭。'.repeat(210)+'\n末尾も表示';
+const longPost=api('makeXPostMetadata')(sharedXUrl,{id:'1234567890',handle:'example'},'Example',longText,'x-fxtwitter');
+assert.equal(display({...longPost,note:'独立したメモ'}).postText,longText);
+assert.equal(display(longPost).title,longText);
+assert.equal(display({...longPost,title:'手動タイトル'}).customTitle,'手動タイトル');
+assert.equal(display({...longPost,description:'短文'}).postText,'短文');
+assert.ok(!display({...longPost,description:xError}).postText);
 const genericX = display({url:'https://x.com/ai_yamasaki/status/2133565309131063745?a=share',title:'X',description:xError,note:'自分メモ'});
 assert.equal(genericX.title,'@ai_yamasaki');
 assert.equal(genericX.by,'@ai_yamasaki');
@@ -300,6 +307,27 @@ fetchPageMetadata = (url,{signal}={}) => {
 };
 `);
 api(section('function applyXAccountMetadata(', 'function applyVideoMetadata('));
+api(`var ICON={more:'…'};
+function dot(){return ''}
+function recoveryGptLink(){return ''}
+function tagBtnHtml(){return ''}
+function currentDeckMem(){return {}}
+function urlPreview(){return {host:'x.com'}}
+function videoCardHtml(){return ''}`);
+api(section('function cardHtml(', 'function renderDeck('));
+api(section('function itemHtml(', 'function rowHtml('));
+api(section('function linkDetail(', 'function showSheet('));
+const postFixture={...longPost,id:'test',addedAt:new Date().toISOString(),note:'自分のメモ',description:longText+'<b>文字</b>'};
+for(const fn of ['itemHtml','cardHtml','linkDetail']){
+  const html=api(fn)(postFixture);
+  assert.equal(html.split('末尾も表示').length,2,fn+' renders the saved text once');
+  assert.ok(html.includes('&lt;b&gt;文字&lt;/b&gt;'));
+  assert.ok(html.includes('@example'));
+  if(fn!=='cardHtml') assert.ok(html.includes('自分のメモ'));
+  if(fn!=='linkDetail') assert.ok(html.includes('全文を読む'));
+}
+assert.doesNotMatch(api('cardHtml')({...postFixture,description:'短い投稿',note:''}),/説明がありません/);
+assert.match(api('itemHtml')({...postFixture,title:'独自タイトル'}),/独自タイトル/);
 api(section('function abortFetchController()', 'function setStatus('));
 api(section('function setDescriptionField(', 'function checkDup('));
 api(section('async function startFetch(', 'function showDiff('));

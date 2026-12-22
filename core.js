@@ -239,8 +239,8 @@ function normalizeLinkItems(list) {
         title: String(item.title || '無題'),
         url: String(item.url || ''),
         projectName: String(item.projectName || '未分類').trim() || '未分類',
-        description: youtubeNoise(item.description) ? '' : String(item.description || ''),
-        descriptionSource: youtubeNoise(item.description) ? '' : String(item.descriptionSource || ''),
+        description: !xPostIdentity(item.url) && youtubeNoise(item.description) ? '' : String(item.description || ''),
+        descriptionSource: !xPostIdentity(item.url) && youtubeNoise(item.description) ? '' : String(item.descriptionSource || ''),
         video: normalizeVideo(item.video, item.url),
         ...(normalizeXAccount(item.xAccount,item.url) ? {xAccount:normalizeXAccount(item.xAccount,item.url)} : {}),
         descriptionUpdatedAt: item.descriptionUpdatedAt || null,
@@ -533,6 +533,15 @@ function view(item) {
     by = name ? name + (handle ? '(@' + handle + ')' : '') : handle ? '@' + handle : '';
     if (by) sourceLabel = 'X・' + cleanText(name || '@' + handle, 24);
     // 自分メモは本文として扱わない。本文なしでもURLから投稿者を表示する。
+    const postText = xPostIdentity(item.url) ? visiblePageDescription(item) : '';
+    if (postText) {
+      // Auto-generated headings contain only a preview. Preserve separately edited titles.
+      const auto = !title || title !== String(item.title || '').trim() ||
+        cleanText(postText) === cleanText(title) || cleanText(postText,100) === cleanText(title);
+      const customTitle = auto ? '' : title;
+      return {title:customTitle || postText, postText, customTitle, by, ...s, sourceLabel,
+        desc:String(item.note || '').trim()};
+    }
     if (!title) title = visiblePageDescription(item) || by;
   } else if (s.src === '動画' || s.src === 'ショート') {
     title = title.replace(/\s*-\s*YouTube\s*$/, '');
@@ -917,8 +926,11 @@ function needsDescriptionRepair(value, title = '') {
 }
 
 function normalizeFetchedDescription(url, value) {
+  if (xPostIdentity(url)) {
+    const body = String(value || '').replace(/\r\n?/g, '\n').trim();
+    return looksBlockedDescription(body) ? '' : body;
+  }
   const description = cleanText(value, 1000);
-  if (xPostIdentity(url)) return looksBlockedDescription(description) ? '' : description;
   const source = sourceOf(url);
   if ((source.src === '動画' || source.src === 'ショート') && GENERIC_DESC.some(re => re.test(description))) return '';
   return descriptionNoise(description) ? '' : description;
@@ -1190,7 +1202,7 @@ function parseXEmbedMetadata(payload, originalUrl) {
   const doc = new DOMParser().parseFromString(payload.html, 'text/html');
   const body = doc.querySelector('blockquote.twitter-tweet p');
   if (!body) return null;
-  for (const br of body.querySelectorAll('br')) br.replaceWith(' ');
+  for (const br of body.querySelectorAll('br')) br.replaceWith('\n');
   // Pure media references are not the post text, but ordinary links remain.
   for (const a of body.querySelectorAll('a')) {
     if (/^pic\.twitter\.com\/\S+$/i.test(String(a.textContent || '').trim())) a.remove();

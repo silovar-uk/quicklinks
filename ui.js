@@ -102,10 +102,10 @@ function cardHtml(item, i, cur, mem) {
   return `<article class="card${i === cur ? ' is-current' : ''}" data-id="${escapeHtml(item.id)}" data-index="${i}" aria-label="${i + 1}枚目">
     <div class="card-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span>${tagBtnHtml(item)}</div>
     <span class="card-reason${r.hot ? ' hot' : ''}">${escapeHtml(r.text)}</span>
-    <h3 class="card-title ${v.desc ? 'clamp3' : 'clamp6 text'}">${escapeHtml(v.title)}</h3>
+    <h3 class="card-title ${v.postText ? 'x-deck-text clamp4' : v.desc ? 'clamp3' : 'clamp6 text'}">${escapeHtml(v.postText || v.title)}</h3>
     ${v.by ? `<span class="card-by">${escapeHtml(v.by)}</span>` : ''}
-    ${v.desc ? `<p class="card-desc clamp4">${escapeHtml(v.desc)}</p>` : v.title.length < 30 ? `<p class="card-desc"><button class="btn quiet" type="button" data-refetch style="padding:0;height:auto">説明がありません。ページ情報を取り直す</button></p>` : ''}
-    <div class="card-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item,'btn quiet')}<button class="btn quiet" type="button" data-letgo>削除</button><button class="btn quiet more" type="button" data-more aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
+    ${v.postText ? '' : v.desc ? `<p class="card-desc clamp4">${escapeHtml(v.desc)}</p>` : v.title.length < 30 ? `<p class="card-desc"><button class="btn quiet" type="button" data-refetch style="padding:0;height:auto">説明がありません。ページ情報を取り直す</button></p>` : ''}
+    <div class="card-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item,'btn quiet')}<button class="btn quiet" type="button" data-letgo>削除</button><button class="btn quiet more" type="button" data-more aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${v.postText ? '全文を読む' : ICON.more}</button></div>
   </article>`;
 }
 function renderDeck() {
@@ -224,12 +224,17 @@ function itemHtml(item, q = '', idx = null) {
   return `<article class="item${idx !== null && idx === U.active ? ' is-active' : ''}" data-id="${escapeHtml(item.id)}" id="item-${escapeHtml(item.id)}">
     <a class="item-main" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
       <span class="item-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span><span class="mood">${dot(item.projectName)}${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}${isFavorite(item) ? '<span aria-label="お気に入り">★</span>' : ''}</span>
+      ${v.postText ? `
+        ${v.customTitle ? `<span class="item-title clamp2">${highlight(v.customTitle,q)}</span>` : ''}
+        <span class="x-body item-title">${highlight(v.postText,q)}</span>
+        ${v.desc ? `<span class="item-desc clamp3">自分メモ　${highlight(v.desc,q)}</span>` : ''}` : `
       <span class="item-title clamp2">${highlight(v.title, q)}</span>
       ${videoCardHtml(item.video,item.url)}
       <span class="item-url" aria-hidden="true"><span class="item-url-host">${escapeHtml(up.host)}</span>${up.path ? `<span class="item-url-path"> › ${escapeHtml(up.path)}</span>` : ''}</span>
       ${v.desc ? `<span class="item-desc clamp3">${highlight(v.desc, q)}</span>` : ''}
+      `}
     </a>
-    <div class="item-foot"><span class="by">${escapeHtml(v.by)}</span>${recoveryGptLink(item,'btn quiet')}<button class="item-more" type="button" aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
+    <div class="item-foot"><span class="by">${escapeHtml(v.by)}</span>${v.postText ? '<button class="x-read" type="button" data-x-read>全文を読む</button>' : ''}${recoveryGptLink(item,'btn quiet')}<button class="item-more" type="button" aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
   </article>`;
 }
 function rowHtml(p, q = '', idx = null) {
@@ -875,11 +880,12 @@ function letGo(id) {
 function currentDeckMem() { return deck(U.drawer, U.kind).mem || {}; }
 function linkDetail(item) {
   const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0), pageDesc=visiblePageDescription(item);
-  return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.sourceLabel)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div><h2>${escapeHtml(v.title)}</h2>${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
+  return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.sourceLabel)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div>${v.postText && !v.customTitle ? '' : `<h2>${escapeHtml(v.title)}</h2>`}${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
+    ${v.postText ? `<p class="d-note x-full">${escapeHtml(v.postText)}</p>` : ''}
     <div class="d-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item)}<button class="btn" type="button" data-act="copyurl">URLをコピー</button><button class="btn" type="button" data-act="edit">編集</button><button class="btn" type="button" data-act="refetch">ページ情報を取り直す</button><button class="btn quiet" type="button" data-act="letgo">削除</button></div>
     <div class="d-sec"><h3>自分メモ</h3><p class="d-note ${item.note ? '' : 'none'}">${escapeHtml(item.note || '') || 'まだありません。編集から自分用のメモを残せます。'}</p></div>
     ${youtubeVideoId(item.url)?`<div class="d-sec"><h3>動画カルテ</h3>${videoCardHtml(item.video,item.url,{chapters:true})}</div>`:""}
-    <div class="d-sec"><h3>${youtubeVideoId(item.url)?"投稿者の概要":"ページの説明"}</h3><p class="d-note ${pageDesc ? '' : 'none'}">${escapeHtml(pageDesc) || '有効な概要を取得できていません。「ページ情報を取り直す」で再取得できます。'}</p></div>
+    ${v.postText ? '' : `<div class="d-sec"><h3>${youtubeVideoId(item.url)?"投稿者の概要":xPostIdentity(item.url)?"投稿本文":"ページの説明"}</h3><p class="d-note ${pageDesc ? '' : 'none'}">${escapeHtml(pageDesc) || '有効な概要を取得できていません。「ページ情報を取り直す」で再取得できます。'}</p></div>`}
     <div class="d-sec"><h3>URL</h3><div class="d-url">${escapeHtml(item.url)}</div></div></div>`;
 }
 // 開くたびに中のスクロールを先頭へ戻す(前回の位置のまま開くと、開いた瞬間にずれて見える)
@@ -1200,7 +1206,8 @@ function renderSaveTargetCard() {
   const rawTitle = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
   const preview = view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource,xAccount:F.xAccount});
   $('fPageKicker').textContent = preview.src === 'X' ? preview.sourceLabel : `${preview.src}・${hostOf(url) || url}`;
-  $('fPageTitle').textContent = preview.src === 'X' ? preview.title : rawTitle;
+  $('fPageTitle').classList.toggle('x-preview',!!preview.postText);
+  $('fPageTitle').textContent = preview.postText || (preview.src === 'X' ? preview.title : rawTitle);
   $('fPageUrl').textContent = url;
   $('fVideo').hidden=!youtubeVideoId(url);
   $('fVideo').innerHTML=videoCardHtml(F.video,url,{thumb:true});
@@ -1894,7 +1901,7 @@ document.addEventListener('click', e => {
   const item = t.closest('.item');
   if (item) {
     const id = item.dataset.id;
-    if (t.closest('.item-more')) { openDetail('link', id); return; }
+    if (t.closest('.item-more, [data-x-read]')) { openDetail('link', id); return; }
     if (t.closest('.item-main')) { if (item.closest('#mResults')) closeSheet($('searchSheet')); openLink(id); return; }
   }
 

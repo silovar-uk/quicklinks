@@ -611,3 +611,18 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 @media(max-width:899px){
   .json-prompt-actions .btn{min-height:44px;flex:1 1 120px}
 }
+
+/* X posts keep their own text separate from editable titles and notes. */
+.item-title.x-body,.page-title.x-preview,.card-title.x-deck-text{
+  display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;
+  white-space:pre-wrap;overflow-wrap:anywhere;font-weight:500;line-height:1.6;
+}
+.item-title.x-body{-webkit-line-clamp:6;font-size:15px}
+.page-title.x-preview{-webkit-line-clamp:4}
+.card-title.x-deck-text{-webkit-line-clamp:3;font-size:15px;min-height:0}
+.x-read{background:transparent;border:0;color:var(--accent);font:inherit;font-size:13px;font-weight:600;padding:6px 4px;cursor:pointer}
+.d-note.x-full{font-size:16px;line-height:1.75;overflow-wrap:anywhere;min-width:0}
+@media(max-width:720px){
+  .card-title.x-deck-text{-webkit-line-clamp:5}
+  .x-read{min-height:40px}
+}
