@@ -337,6 +337,38 @@ async function testXNewSaveAndRefetch(browser) {
   } finally {await context.close();}
 }
 
+async function testXFailedSave(browser) {
+  const context = await browser.newContext({viewport:{width:390,height:844}, reducedMotion:'reduce'});
+  try {
+    const page = await context.newPage();
+    const url = 'https://x.com/example/status/445';
+    let available = false;
+    await page.route('https://publish.x.com/**', route => route.abort());
+    await page.route('https://api.fxtwitter.com/**', route => available
+      ? route.fulfill({headers:{'access-control-allow-origin':'*'},json:{code:200,tweet:{
+          id:'445',url,text:'復旧した投稿本文',author:{name:'Example'}}}})
+      : route.abort());
+    await page.goto(BASE_URL);
+    await page.evaluate(url=>{
+      openLinkSheet({url,initialCat:'未分類'});
+      $('fNote').value='残すメモ';
+      return saveLink();
+    },url);
+    assert.equal((await readLinks(page)).length,0);
+    assert(await page.locator('#xRetrySave').isVisible());
+    available = true;
+    await page.locator('#xRetrySave').click();
+    await page.locator('#linkSheet').waitFor({state:'hidden'});
+    await page.reload();
+    const links = await readLinks(page);
+    assert.equal(links.length,1);
+    assert.equal(links[0].description,'復旧した投稿本文');
+    assert.equal(links[0].note,'残すメモ');
+    assert.equal(links[0].xAccount.name,'Example');
+    return 'PASS';
+  } finally {await context.close();}
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   const results = {
@@ -346,6 +378,7 @@ try {
     sevenDayCompleteCache: await testCompleteMetadataCache(browser),
     readerFallbackAfterWorker404: await testReaderGetsRealMetadata(browser),
     xPostBodyRepair: await testXPostRepair(browser),
+    xFailedSave: await testXFailedSave(browser),
     xNewSaveAndRefetch: await testXNewSaveAndRefetch(browser),
   };
   console.log(JSON.stringify({ metadataFallbackRegression: 'PASS', results }, null, 2));

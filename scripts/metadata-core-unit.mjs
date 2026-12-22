@@ -302,9 +302,9 @@ fetchPageMetadata = (url,{signal}={}) => {
 api(section('function applyXAccountMetadata(', 'function applyVideoMetadata('));
 api(section('function abortFetchController()', 'function setStatus('));
 api(section('function setDescriptionField(', 'function checkDup('));
-api(section('async function startFetch()', 'function showDiff('));
+api(section('async function startFetch(', 'function showDiff('));
 api(section('async function enrichSavedLink(', '// 手元の一行にURLを貼ったとき'));
-api(section('async function saveLink()', '/* ============ プロンプトの保存シート'));
+api(section('async function saveLink(', '/* ============ プロンプトの保存シート'));
 elements.fUrl.value = 'https://x.com/example/status/555?a=share&s=46';
 elements.fNote.value = '個人メモ';
 const uiMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Example','新規追加する投稿本文。','x-fxtwitter');
@@ -373,7 +373,7 @@ assert.equal(elements.fTitle.value,'更新したタイトル');
 assert.equal(elements.fDescription.value,newMeta.description,'partial response does not clear previous body');
 assert.equal(api('F.xAccount.name'),'Second rename','partial response does not clear previous account');
 
-// An in-flight request that outlasts the capped wait must survive the save.
+// Saving must wait even when the previous 6.5-second deadline passes.
 elements.fUrl.value='https://x.com/example/status/556?s=46';
 elements.fTitle.value=''; elements.fDescription.value=''; elements.linkSheet.open=true;
 api("Object.assign(F,{mode:'add',id:null,lastUrl:'',saving:null,autoTitle:'',descriptionUrl:'',descriptionSource:''})");
@@ -381,10 +381,13 @@ const originalTimer=sandbox.setTimeout;
 sandbox.setTimeout=(fn,ms,...args)=>originalTimer(fn,ms===6500?5:ms,...args);
 const delayedSave=api('saveLink()');
 const signalAtSave=api('uiRequestSignal');
-await delayedSave;
-assert.equal(signalAtSave.aborted,false,'the ongoing request is transferred, not aborted');
-const delayedMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'556',handle:'example'},'Example','保存後に届いた本文。','x-oembed');
+await new Promise(resolve=>originalTimer(resolve,15));
+assert.equal(elements.linkSheet.open,true);
+assert.equal(api('state.items.some(i=>i.url.includes("status/556"))'),false);
+assert.equal(signalAtSave.aborted,false,'the ongoing request is still active');
+const delayedMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'556',handle:'example'},'Example','遅れて届いた本文。','x-oembed');
 api('uiResolve')({ok:true,status:'complete',data:delayedMeta});
+await delayedSave;
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(api('state.items[0].description'),delayedMeta.description);
 assert.equal(api('state.items[0].title'),delayedMeta.title);

@@ -1150,7 +1150,9 @@ async function fileInto(name, tile) {
   F.filing = true;
   F.cat = name;
   const n = tile?.querySelector('.n');
-  if (n) n.textContent = Number(n.textContent) + 1; else tile?.insertAdjacentHTML('beforeend', '<span class="n">1</span>');
+  if (!xPostIdentity($('fUrl').value.trim())) {
+    if (n) n.textContent = Number(n.textContent) + 1; else tile?.insertAdjacentHTML('beforeend', '<span class="n">1</span>');
+  }
   if (tile) await flyInto($('fPage'), tile);
   F.filing = false;
   const dup = findDuplicate($('fUrl').value.trim());
@@ -1224,12 +1226,12 @@ function checkDup() {
   if (dup) el.innerHTML = `<span>保存済みです：${escapeHtml(view(dup).title.slice(0, 40))}（${escapeHtml(dup.projectName || '未分類')}）</span><div class="m-row"><button class="btn" type="button" data-dup-open="${escapeHtml(dup.id)}">そちらを開く</button><button class="btn" type="button" data-dup-edit="${escapeHtml(dup.id)}">そちらを編集</button></div>`;
   return dup;
 }
-async function startFetch() {
+async function startFetch(force = false) {
   const url = $('fUrl').value.trim();
   if (!/^https?:\/\//.test(url)) return;
   // テキスト欄からフォーカスが外れると、値が変わっていなくてもブラウザがchangeを再送ることがある。
   // 同じURLでの取り直しはここで止める(取得中に二重で始めない)
-  if (url === F.lastUrl) return F.pendingFetch?.promise;
+  if (!force && url === F.lastUrl) return F.pendingFetch?.promise;
   if (F.mode === 'add' && F.lastUrl && F.lastUrl !== url) {
     if (F.autoTitle && $('fTitle').value === F.autoTitle) $('fTitle').value = '';
     F.autoTitle = ''; setDescriptionField('');
@@ -1239,7 +1241,7 @@ async function startFetch() {
   F.controller = new AbortController();
   const seq = ++F.seq;
   setStatus('busy', `<span class="spin" aria-hidden="true"></span><span class="grow">ページ情報を取得しています…（待たずに保存できます）</span>`);
-  const task = {url, controller:F.controller, promise:fetchPageMetadata(url, {signal:F.controller.signal}).catch(() => null)};
+  const task = {url, controller:F.controller, promise:fetchPageMetadata(url, {signal:F.controller.signal,force}).catch(() => null)};
   F.pendingFetch = task;
   const r = await task.promise;
   if (!r || seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return r;
@@ -1450,7 +1452,7 @@ function drawerShortlist() {
   const ok = name => !isUncategorizedCategory(name) && !isCategoryBlank(name);
   return [...new Set([...recentCats().filter(ok), ...moodCounts().map(([name]) => name).filter(ok), ...(state.projects || []).filter(ok)])].slice(0, 12);
 }
-async function saveLink() {
+async function saveLink(options = {}) {
   if (F.saving || F.refetching) return;
   const inputUrl = $('fUrl').value.trim();
   const url = /^https?:\/\//.test(inputUrl) ? normalizeQuickUrl(inputUrl) : inputUrl;
@@ -1464,24 +1466,41 @@ async function saveLink() {
     if (F.autoTitle && $('fTitle').value === F.autoTitle) $('fTitle').value = '';
     F.autoTitle = ''; setDescriptionField('');
   }
-  if (addX && (F.descriptionUrl !== inputUrl || !isVerifiedXPostDescription({url,description:$('fDescription').value,descriptionSource:F.descriptionSource}))) {
+  const ready = () => F.descriptionUrl === inputUrl && isVerifiedXPostDescription({
+    url, description:$('fDescription').value, descriptionSource:F.descriptionSource
+  });
+  const oldItem = F.mode === 'edit' && xPostIdentity(url) ? find('link',F.id) : null;
+  const repairX = oldItem && (xPostIdentity(oldItem.url)?.id !== xPostIdentity(url).id ||
+    !oldItem.description || looksBlockedDescription(oldItem.description));
+  if ((addX || repairX) && !ready() && options.urlOnly !== inputUrl) {
     const lock = {};
     F.saving = lock;
     updateSaveButton();
-    startFetch();
-    const task = F.pendingFetch;
-    const seq = F.seq;
-    let timer;
     try {
-      // Give the fast public-post sources a bounded chance to populate BOTH
-      // fields before closing. A slow request is handed to the saved link below.
-      if (task) await Promise.race([task.promise, new Promise(resolve => {timer = setTimeout(resolve,6500);})]);
-    } finally { clearTimeout(timer); }
-    if (F.saving !== lock) return;
-    F.saving = null;
-    updateSaveButton();
-    if (F.seq !== seq || !$('linkSheet').open || $('fUrl').value.trim() !== inputUrl) return;
+      // Join the preview request. Its providers already have bounded timeouts.
+      // A failed preview must never count as a completed save.
+      for (const force of [false,true]) {
+        const pending = startFetch(force);
+        const seq = F.seq;
+        await pending;
+        if (F.saving !== lock || F.seq !== seq || !$('linkSheet').open || $('fUrl').value.trim() !== inputUrl) return;
+        if (ready()) break;
+      }
+    } finally {
+      if (F.saving === lock) { F.saving = null; updateSaveButton(); }
+    }
+    if (!ready()) {
+      setCat(F.cat);
+      setStatus('warn', '<div style="display:flex;flex-wrap:wrap;gap:6px"><span style="width:100%">Xの本文を取得できず、まだ保存していません。</span>' +
+        '<button class="btn" type="button" id="xRetrySave">再取得して保存</button>' +
+        '<button class="btn" type="button" id="xSaveUrlOnly">本文なしで保存</button></div>');
+      $('xSaveUrlOnly').dataset.url = inputUrl;
+      $('fStatus').scrollIntoView({block:'nearest'});
+      return;
+    }
+    if (addX && findDuplicate(url)) { checkDup(); return; }
   }
+  if ((addX || repairX) && !ready()) setDescriptionField('');
   const born = isNewDrawer(F.cat);
   if (born) markBorn(F.cat);
   const proposedTitle = $('fTitle').value.trim();
@@ -1899,6 +1918,8 @@ document.addEventListener('click', e => {
   const actBtn = t.closest('[data-act]');
   if (actBtn && U.sel) { closeSheet(actBtn.closest('dialog')); detailAction(actBtn.dataset.act, U.sel.kind, U.sel.id); return; }
 
+  if (t.closest('#xRetrySave')) { saveLink(); return; }
+  if (t.closest('#xSaveUrlOnly')) { saveLink({urlOnly:t.closest('#xSaveUrlOnly').dataset.url}); return; }
   if (t.closest('#fRetry')) { F.lastUrl = ''; F.mode === 'edit' ? refetchInSheet() : startFetch(); return; }
   if (t.closest('#fRefetch')) { refetchInSheet(); return; }
   if (t.closest('#dApply')) { applyDiff(); return; }
