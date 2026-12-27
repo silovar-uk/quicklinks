@@ -394,7 +394,7 @@ function handIntentHtml(url, picked = '') {
   const cur = !['ALL', 'UNOPENED', 'FAV'].includes(U.drawer) && !isUncategorizedCategory(U.drawer) ? [U.drawer] : [];
   const names = [...new Set([...(picked ? [picked] : []), ...cur, ...drawerShortlist()])];
   const u = escapeHtml(url);
-  const hint = picked ? `Enterで「${escapeHtml(picked)}」を選択${isNewDrawer(picked) ? '(新しい引き出し)' : ''}` : 'Enterで引き出しを選ぶ・「 #名前」で指定';
+  const hint = picked ? `「${escapeHtml(picked)}」${isNewDrawer(picked) ? '(新しい引き出し)' : ''}を押すと保存・Enterで確認` : '引き出しを押すと保存・「 #名前」で指定';
   return `<div class="hand-intent" data-url-intent>
     <div class="hand-card"><b>このURLを保存</b><small>${escapeHtml(up.path ? `${up.host} › ${up.path}` : up.host)}</small><span>${hint}</span></div>
     <div class="hand-drawers" role="group" aria-label="入れる引き出し">${names.map(n => `<button type="button" class="${n === picked ? `is-picked${isNewDrawer(n) ? ' is-new' : ''}` : ''}" data-url-save-to="${escapeHtml(n)}" data-url="${u}"${n === picked && isNewDrawer(n) ? ` style="--c:${escapeHtml(getProjectColor(n).border)}"` : ''}>${dot(n)}${escapeHtml(n)}</button>`).join('')}<button type="button" data-url-save-to="未分類" data-url="${u}">未分類</button><button type="button" data-url-detail-save="${u}">引き出しを選ぶ</button></div>
@@ -417,8 +417,14 @@ async function flyInto(card, target) {
   await card.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.15)`, opacity: 0 }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }).finished;
 }
 // 引き出しを押したら、カードをその引き出しへ吸い込ませてから保存する
-function dropIntoDrawer(btn) {
-  openUniversalUrl(btn.dataset.url, { name: btn.dataset.urlSaveTo, mobile: true });
+// (確かめてから入れたいときは「引き出しを選ぶ」。間違えても、知らせの「変える」で掛け替えられる)
+async function dropIntoDrawer(btn) {
+  const strip = btn.closest('.hand-drawers'), { url, urlSaveTo: name } = btn.dataset;
+  if (strip.dataset.busy) return; // 二度押しで二重に入れない
+  strip.dataset.busy = '1';
+  await flyInto(strip.previousElementSibling, btn);
+  closeSheet($('searchSheet'));
+  quickSaveUrl(url, name);
 }
 
 /* ============ 検索結果の一括分類変更（リンクのみ） ============ */

@@ -643,7 +643,7 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 #deckTrack .card:not(.ql-thought-card){height:auto;min-height:176px;max-height:244px}
 #deckTrack .card:not(.ql-thought-card) .card-meta{flex-wrap:nowrap;gap:8px;min-width:0}
 #deckTrack .card:not(.ql-thought-card) .card-meta .src{flex:0 0 auto}
-#deckTrack .card:not(.ql-thought-card) .card-meta .tag-btn{flex:0 1 auto;min-width:64px}
+#deckTrack .card:not(.ql-thought-card) .card-meta .tag-btn{flex:0 0 auto;max-width:60%}
 #deckTrack .card:not(.ql-thought-card) .card-reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #deckTrack h3.card-title:not(.x-deck-text){margin-top:4px;font-size:19px;line-height:1.45;font-weight:700;overflow-wrap:anywhere;flex-shrink:0}
 #deckTrack h3.card-title.clamp6{-webkit-line-clamp:4}
