@@ -47,7 +47,7 @@ async function seed(page) {
 }
 
 async function stored(page) {
-  return page.evaluate(key => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  return page.evaluate(key => (LibraryStore.read()||{}), STORAGE_KEY);
 }
 
 function orgRow(page, root, name) {

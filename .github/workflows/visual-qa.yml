@@ -95,6 +95,7 @@ jobs:
           node --check json-import.js
           node --check save-guard.js
           node --check backup-store.js
+          node --check library-store.js
           node --check scripts/mobile-shell-regression.mjs
           node --check scripts/thoughts-tasks-regression.mjs
 
@@ -105,6 +106,7 @@ jobs:
           node scripts/save-guard-regression.mjs
           node scripts/storage-full-regression.mjs
           node scripts/lighter-regression.mjs
+          node scripts/library-store-regression.mjs
 
       - name: Run thoughts-to-tasks acceptance QA
         env:

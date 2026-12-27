@@ -11,7 +11,7 @@ function dayKey() {
 }
 
 async function seedLinks(page, count, host = 'qa-quota.test') {
-  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
   // サービスの無料枠に触れずモックで再現する
   await page.route('https://r.jina.ai/**', route => route.abort('failed'));
   await page.evaluate(({ count, host, day }) => {
@@ -45,7 +45,7 @@ async function openCare(page) {
 }
 
 async function readLinks(page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || []);
+  return page.evaluate(() => (LibraryStore.read()||{}).items || []);
 }
 
 async function testQuotaFreeBulk(browser) {
@@ -68,11 +68,11 @@ async function testQuotaFreeBulk(browser) {
       });
     });
     await page.route(MICROLINK, route => { microlinkCalls++; return route.abort(); });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await openCare(page);
     await page.locator('#careRun').click();
     await page.waitForFunction(() => {
-      const saved = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || [];
+      const saved = (LibraryStore.read()||{}).items || [];
       const state = JSON.parse(localStorage.getItem('quick-links-refetch-v1') || '{}');
       return saved.length === 26 && saved.every(x => x.description.startsWith('Useful information')) && state.queue?.length === 0;
     }, null, { timeout: 20000 });
@@ -99,7 +99,7 @@ async function testQuotaBlockedDoesNotSkip(browser) {
     });
     await page.route('https://qa-denied.test/**', route => route.abort('failed'));
     await page.route(MICROLINK, route => { microlinkCalls++; return route.abort(); });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await openCare(page);
     await page.locator('#careRun').click();
     await page.waitForFunction(() => {
@@ -132,7 +132,7 @@ async function testPauseResume(browser) {
       });
     });
     await page.route(MICROLINK, route => route.abort());
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await openCare(page);
     await page.locator('#careRun').click();
     await page.locator('#carePause').click();
@@ -143,7 +143,7 @@ async function testPauseResume(browser) {
     await page.locator('#careRun').click();
     await page.waitForFunction(() => {
       const rf = JSON.parse(localStorage.getItem('quick-links-refetch-v1') || '{}');
-      const data = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}');
+      const data = (LibraryStore.read()||{});
       return rf.queue?.length === 0 && data.items?.length === 12 && data.items.every(x => x.description === 'Resume QA complete');
     }, null, { timeout: 20000 });
     return 'PASS';
@@ -166,12 +166,12 @@ async function testCompleteMetadataCache(browser) {
       });
     });
     await page.route(MICROLINK, route => { microlinkCalls++; return route.abort(); });
-    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     const first = await page.evaluate(url => fetchPageMetadata(url), url);
     const second = await page.evaluate(url => fetchPageMetadata(url), url);
     assert.equal(first.status, 'complete');
     assert.equal(second.cacheHit, true, 'repeated metadata loads from the cache');
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     const third = await page.evaluate(url => fetchPageMetadata(url), url);
     assert.equal(third.cacheHit, true, 'cache survives a reload');
     assert.equal(workerCalls, 1, 'complete metadata makes one Worker call');
@@ -198,11 +198,11 @@ async function testReaderGetsRealMetadata(browser) {
       });
     });
     await page.route(MICROLINK, route => { microlinkCalls++; return route.abort(); });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await openCare(page);
     await page.locator('#careRun').click();
     await page.waitForFunction(() => {
-      const saved = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || [];
+      const saved = (LibraryStore.read()||{}).items || [];
       return saved.length === 1 && saved[0].description.includes('article introduction');
     }, null, { timeout: 20000 });
     const saved = await readLinks(page);
@@ -245,14 +245,14 @@ async function testXPostRepair(browser) {
       });
     });
     await page.route(RESOLVER, route => { workerCalls++; return route.abort(); });
-    await page.reload({waitUntil:'domcontentloaded'});
+    await page.reload({waitUntil:'domcontentloaded'}); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     const beforeRepair = await page.evaluate(() => view(state.items[0]));
     assert.equal(beforeRepair.sourceLabel, 'X・@example');
     assert.equal(beforeRepair.by, '@example');
     await openCare(page);
     await page.locator('#careRun').click();
     await page.waitForFunction(expected => {
-      const saved = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || [];
+      const saved = (LibraryStore.read()||{}).items || [];
       return saved.length === 1 && saved[0].description === expected;
     }, expected, {timeout:20000});
     const [saved] = await readLinks(page);
@@ -278,7 +278,7 @@ async function testXNewSaveAndRefetch(browser) {
   const updatedBody = '再取得で更新した投稿の本文。';
   let officialCalls=0, publicCalls=0;
   try {
-    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'}); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await page.route('https://publish.x.com/oembed?**', async route => {
       officialCalls++;
       assert.equal(new URL(route.request().url()).searchParams.get('url'),postUrl);
@@ -296,7 +296,7 @@ async function testXNewSaveAndRefetch(browser) {
     // Save before either provider returns. The save flow must not cancel it.
     await page.evaluate(url=>{openLinkSheet({url,initialCat:'未分類'});$('fNote').value='自分メモ';void saveLink();},sharedUrl);
     await page.waitForFunction(body=>{
-      const saved=JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')||'{}').items||[];
+      const saved=(LibraryStore.read()||{}).items||[];
       return saved.length===1 && saved[0].description===body;
     },originalBody,{timeout:15000});
     const [saved] = await readLinks(page);
@@ -325,7 +325,7 @@ async function testXNewSaveAndRefetch(browser) {
     await page.locator('#dDescription').check();
     await page.locator('#fSave').click();
     await page.waitForFunction(body=>{
-      const [saved]=JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')||'{}').items||[];
+      const [saved]=(LibraryStore.read()||{}).items||[];
       return saved && saved.description===body && saved.title.includes(body);
     },updatedBody);
     const [updated]=await readLinks(page);
@@ -348,7 +348,7 @@ async function testXFailedSave(browser) {
       ? route.fulfill({headers:{'access-control-allow-origin':'*'},json:{code:200,tweet:{
           id:'445',url,text:'復旧した投稿本文',author:{name:'Example'}}}})
       : route.abort());
-    await page.goto(BASE_URL);
+    await page.goto(BASE_URL); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     await page.evaluate(url=>{
       openLinkSheet({url,initialCat:'未分類'});
       $('fNote').value='残すメモ';
@@ -359,7 +359,7 @@ async function testXFailedSave(browser) {
     available = true;
     await page.locator('#xRetrySave').click();
     await page.locator('#linkSheet').waitFor({state:'hidden'});
-    await page.reload();
+    await page.reload(); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 });
     const links = await readLinks(page);
     assert.equal(links.length,1);
     assert.equal(links[0].description,'復旧した投稿本文');

@@ -74,7 +74,7 @@ async function openSeeded(page, meta, timeoutMs = 120) {
     localStorage.setItem(stateKey, JSON.stringify(state));
     localStorage.setItem(metaKey, JSON.stringify(sync));
   }, { stateKey: STATE_KEY, metaKey: META_KEY, state: stateFixture(), sync: meta, timeout: timeoutMs });
-  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });await page.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
   await page.locator('#syncButton').waitFor({ state: 'attached' });
 }
 
@@ -238,12 +238,13 @@ async function testRecoveryButton(name,browserType){
       localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(state));
       localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));
     },{state:stateFixture(),records});
-    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await page.goto(BASE_URL,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
+    await page.waitForFunction(()=>window.QuickLinksSync&&window.QLThoughts);
     await page.evaluate(()=>{U.view='manage';render();});
     await page.locator('#recoveryManageButton').click();
     await page.locator('#syncModalBody [role=status]').waitFor();
     assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/仮復帰 24件/);
-    const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items);
+    const stored=()=>page.evaluate(()=>(LibraryStore.read()||{}).items);
     assert.equal((await stored()).length,25);
     // 仮復帰した記録は「復元待ち」の引き出しへ移り、元の一覧には残らない。だから、もう一度の一括復帰は押せない
     assert.equal(await page.locator('#recoveryRestoreAll').isDisabled(),true);
@@ -252,8 +253,9 @@ async function testRecoveryButton(name,browserType){
     await page.locator('#recoveryShowList').click();
     assert.match(await page.locator('#libTitle').innerText(),/復元待ち/);
     assert.match(await page.locator('#libCount').innerText(),/24件/);
-    await page.reload({waitUntil:'domcontentloaded'});
+    await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
     assert.equal((await stored()).length,25);
+    await page.waitForFunction(()=>window.QuickLinksSync&&window.QLThoughts);
     await page.evaluate(()=>{U.view='manage';render();});
     await page.locator('#recoveryManageButton').click();
     assert.match(await page.locator('#syncModalBody').innerText(),/仮復帰済み 24件/);
@@ -263,7 +265,7 @@ async function testRecoveryButton(name,browserType){
     assert.match(hash,/^#recovery=/);
     const detail=await context.newPage();
     detail.on('pageerror',e=>errors.push(String(e)));
-    await detail.goto(new URL(hash,BASE_URL).href,{waitUntil:'domcontentloaded'});
+    await detail.goto(new URL(hash,BASE_URL).href,{waitUntil:'domcontentloaded'});await detail.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
     await detail.locator('[data-recovery-row]').waitFor();
     assert.equal(await detail.locator('[data-recovery-row]').count(),1);
     await detail.locator('[data-recovery-url="0"]').fill('https://example.com/restored');
@@ -301,12 +303,12 @@ async function testRecoveryDuringSync(name,browserType){
     const initial=stateFixture(), seed=syncMeta({dirty:true});
     await a.addInitScript(({initial,seed,records})=>{if(sessionStorage.getItem('qa-sync-recovery'))return;sessionStorage.setItem('qa-sync-recovery','1');localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(initial));localStorage.setItem('quick-links-sync-v1',JSON.stringify(seed));localStorage.setItem('quick-links-local-recovery-v1',JSON.stringify(records));},{initial,seed,records});
     hold=true;
-    await a.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await a.goto(BASE_URL,{waitUntil:'domcontentloaded'});await a.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
     await a.waitForFunction(()=>window.QuickLinksSync.getMeta().syncing);
     // A click while the first remote write is active must still persist all local records.
     await a.evaluate(()=>{U.view='manage';render();});
     await a.locator('#recoveryManageButton').click();
-    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items.length),25);
+    assert.equal(await a.evaluate(()=>(LibraryStore.read()||{}).items.length),25);
     // The route may still be encrypting or getting the remote state.
     for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,20));
     assert.ok(release,'first PUT is waiting');
@@ -315,11 +317,11 @@ async function testRecoveryDuringSync(name,browserType){
     assert.ok(writes>=2,'local recovery triggers a second write');
     const second={...initial,items:[{...initial.items[0],id:'independent-device-link',url:'https://example.com/independent'}]};
     await b.addInitScript(({second,seed})=>{localStorage.setItem('quick-links-mobile-localstorage-v1',JSON.stringify(second));localStorage.setItem('quick-links-sync-v1',JSON.stringify({...seed,deviceId:'qa-other'}));},{second,seed});
-    await b.goto(BASE_URL,{waitUntil:'domcontentloaded'});
+    await b.goto(BASE_URL,{waitUntil:'domcontentloaded'});await b.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
     // Pairing bootstrap uses exact URLs; the independent device has a different URL.
     await b.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return !m.syncing&&!m.dirty&&!m.lastError&&state.items.length===26;},null,{timeout:12000});
     assert.equal(await b.evaluate(()=>state.items.filter(x=>x.url.includes('#recovery=')).length),24);
-    await a.reload({waitUntil:'domcontentloaded'});
+    await a.reload({waitUntil:'domcontentloaded'});await a.waitForFunction(()=>window.QLThoughts&&window.QuickLinksSync,null,{timeout:20000}).catch(()=>{});
     await a.waitForFunction(()=>!!window.QuickLinksSync);
     await a.evaluate(()=>window.QuickLinksSync.syncNow());
     assert.equal(await a.evaluate(()=>state.items.length),26);

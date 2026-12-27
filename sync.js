@@ -672,7 +672,7 @@
   }
   function recoverySources() {
     let raw=[];
-    try {const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');if(Array.isArray(saved.items))raw=saved.items;}catch(_){}
+    try {const saved=readRawLibrary();if(Array.isArray(saved?.items))raw=saved.items;}catch(_){}
     const records=[...state.items,...raw,...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[]),...(readRecoveryJournal().sourceLinks||[])];
     let cache={};
     try {const stored=JSON.parse(localStorage.getItem(METADATA_CACHE_KEY)||'{}');cache={...pageMetadataCache,...stored};}catch(_){}
@@ -1334,6 +1334,7 @@
       refreshExternal();
     }
   });
+  window.addEventListener('quicklinks-store-external',refreshExternal);
   window.addEventListener('focus',refreshExternal);
   window.addEventListener('quicklinks-content-changed', scheduleAutoSync);
   window.addEventListener('quicklinks:thoughts-updated',()=>{

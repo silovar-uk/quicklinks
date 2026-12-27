@@ -107,10 +107,11 @@ function preserveIncompleteLinks(items) {
   }
   if(next.length!==old.length)localStorage.setItem(LOCAL_RECOVERY_KEY,JSON.stringify(next));
 }
+// 本体の置き場所は library-store.js(IndexedDB)。なければ今までどおり localStorage
+function readRawLibrary() { return globalThis.LibraryStore ? LibraryStore.read() : JSON.parse(localStorage.getItem(STORAGE_KEY)||'null'); }
 function readStoredLibrary() {
-  const raw=localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  const data=JSON.parse(raw);
+  const data=readRawLibrary();
+  if (!data) return null;
   if (!Array.isArray(data.items) || (data.promptMemos!=null && !Array.isArray(data.promptMemos))) throw Error('端末データの形式が不正です');
   preserveIncompleteLinks(data.items);
   return data;
@@ -152,13 +153,8 @@ function refreshLocalLibrary() {
   localBaseline=stored;
   return true;
 }
-function writeLibrary(replaceFromSync) {
-  if(!replaceFromSync) refreshLocalLibrary();
-  // Even when applying a remote snapshot, keep incomplete raw records before replacing storage.
-  const previous=localStorage.getItem(STORAGE_KEY);
-  if(previous)preserveIncompleteLinks(JSON.parse(previous).items);
-  preserveIncompleteLinks(state.items);
-  const payload = {
+function libraryPayload() {
+  return {
     activeTab: state.activeTab,
     query: state.query,
     currentProject: state.currentProject,
@@ -177,7 +173,15 @@ function writeLibrary(replaceFromSync) {
     promptMemos: state.promptMemos,
     promptCategories: state.promptCategories
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+}
+function writeLibrary(replaceFromSync) {
+  if(!replaceFromSync) refreshLocalLibrary();
+  // Even when applying a remote snapshot, keep incomplete raw records before replacing storage.
+  const previous=readRawLibrary();
+  if(previous)preserveIncompleteLinks(previous.items);
+  preserveIncompleteLinks(state.items);
+  const payload = libraryPayload();
+  if(globalThis.LibraryStore) LibraryStore.write(payload); else localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   localBaseline=librarySnapshot(payload);
 }
 // 書けなかったことを黙って流さない。失敗は save-guard.js が画面に出し、内容はメモリに残っているので書き直せる
@@ -207,9 +211,8 @@ function freeMetadataCache() {
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const data = JSON.parse(raw);
+    const data = readRawLibrary();
+    if (!data) return;
     preserveIncompleteLinks(data.items);
     Object.assign(state, {
       ...data,
@@ -2132,7 +2135,7 @@ function dedupe() {
 function resetAll() {
   // A device-only reset must never become a shared deletion.
   window.QuickLinksSync?.disconnect();
-  localStorage.removeItem(STORAGE_KEY);
+  if(globalThis.LibraryStore) LibraryStore.clear(); else localStorage.removeItem(STORAGE_KEY);
   localBaseline=null;
   localStorage.removeItem(MK_KEY);
   window.QLThoughts?.importNotes?.([], 'replace');
@@ -2150,4 +2153,5 @@ function render() { /* ui.js が上書きする */ }
 function toast(_message, _options) { /* ui.js が上書きする */ }
 
 load();
+if(globalThis.LibraryStore && LibraryStore.read()) LibraryStore.adopt(libraryPayload());
 localBaseline=librarySnapshot(state);

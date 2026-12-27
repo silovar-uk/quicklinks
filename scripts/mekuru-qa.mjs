@@ -79,7 +79,7 @@ async function open(browser, { width, height } = {}) {
   }
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
   if (!MOCK) {
-    await page.evaluate(({ key, value }) => { localStorage.clear(); localStorage.setItem(key, JSON.stringify(value)); }, { key: STORAGE_KEY, value: fixture(CLOCK) });
+    await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(({ key, value }) => { localStorage.clear(); localStorage.setItem(key, JSON.stringify(value)); }, { key: STORAGE_KEY, value: fixture(CLOCK) });
     await page.reload({ waitUntil: 'domcontentloaded' });
   } else {
     await page.evaluate(() => { try { localStorage.removeItem('quick-links-mekuru-v1'); } catch { } });
@@ -88,7 +88,7 @@ async function open(browser, { width, height } = {}) {
   await page.locator('#deckTrack .card').first().waitFor({ state: 'attached', timeout: 15000 });
   return { context, page, errors };
 }
-const stored = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+const stored = page => page.evaluate(key => (LibraryStore.read()||{}), STORAGE_KEY);
 async function linkCount(page, id) {
   if (MOCK) return page.evaluate(i => count(find('link', i)), id);
   return (await stored(page)).items.find(x => x.id === id)?.clickCount;
@@ -375,7 +375,7 @@ const checks = [
     const ids = await deckIds(page);
     const ages = MOCK
       ? await page.evaluate(list => list.map(id => ({ age: ageDays(find('link', id)), open: count(find('link', id)) > 0, mem: !!MK.mem[id] })), ids)
-      : await page.evaluate(({ list, key, now }) => { const s = JSON.parse(localStorage.getItem(key)); return list.map(id => { const x = s.items.find(i => i.id === id); return { age: (now - Date.parse(x.addedAt)) / 864e5, open: x.clickCount > 0, mem: false }; }); }, { list: ids, key: STORAGE_KEY, now: CLOCK });
+      : await page.evaluate(({ list, key, now }) => { const s = (LibraryStore.read()||{}); return list.map(id => { const x = s.items.find(i => i.id === id); return { age: (now - Date.parse(x.addedAt)) / 864e5, open: x.clickCount > 0, mem: false }; }); }, { list: ids, key: STORAGE_KEY, now: CLOCK });
     const reasons = await page.locator('#deckTrack .card .card-reason').allInnerTexts();
     const rest = ages.filter((x, i) => !/前の今日に保存/.test(reasons[i]));
     const mean = a => a.reduce((s, x) => s + x.age, 0) / a.length;

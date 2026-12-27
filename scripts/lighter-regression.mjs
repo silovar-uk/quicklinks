@@ -11,9 +11,9 @@ async function open({ n = 400, extra = {}, init, viewport = { width: 390, height
   const page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e)));
   await page.goto(BASE); await page.waitForTimeout(300);
   const items = Array.from({ length: n }, (_, i) => { const t = new Date(Date.now() - i * DAY / 2).toISOString(); return { id: 'l' + i, title: '記事' + i, url: 'https://qa.test/a/' + i, projectName: i % 2 ? 'しごと' : 'AI', addedAt: t, updatedAt: t }; });
-  await page.evaluate(([k, v, x]) => { localStorage.clear(); localStorage.setItem(k, v); Object.entries(x).forEach(e => localStorage.setItem(...e)); }, [KEY, JSON.stringify({ items, promptMemos: [], projects: ['しごと', 'AI'], linkSort: 'recent' }), extra]);
+  await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(([k, v, x]) => { localStorage.clear(); localStorage.setItem(k, v); Object.entries(x).forEach(e => localStorage.setItem(...e)); }, [KEY, JSON.stringify({ items, promptMemos: [], projects: ['しごと', 'AI'], linkSort: 'recent' }), extra]);
   if (init) await context.addInitScript(init);
-  await page.reload(); await page.waitForTimeout(900);
+  await page.reload(); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksBackups, null, { timeout: 20000 }); await page.waitForTimeout(900);
   return { context, page, errors };
 }
 const ls = (page, k) => page.evaluate(k => localStorage.getItem(k), k);
@@ -25,7 +25,7 @@ try {
     assert.equal(await ls(page, LAST), null); assert.equal(await ls(page, PREV), null);
     const same = await page.evaluate(() => QuickLinksBackups.list().map(x => JSON.stringify(x)));
     assert.deepEqual(same, [extra[LAST], extra[PREV]], '引っ越しで控えの中身が変わった');
-    await page.reload(); await page.waitForTimeout(700);
+    await page.reload(); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksBackups, null, { timeout: 20000 }); await page.waitForTimeout(700);
     assert.deepEqual((await page.evaluate(() => QuickLinksSync.linkBackups().map(x => x.id))).sort(), ['b0', 'b1'], '開き直すと控えが見えない');
     for (let i = 1; i <= 4; i++) assert.equal(await page.evaluate(i => QuickLinksBackups.add({ savedAt: `2026-12-2${i}T00:00:00.000Z`, data: { links: [{ id: 'n' + i, url: 'https://qa.test/n' }] } }), i), true);
     assert.deepEqual(await page.evaluate(() => QuickLinksBackups.list().map(x => x.data.links[0].id)), ['n4', 'n3', 'n2']);

@@ -17,7 +17,7 @@ globalThis.SaveGuard = (() => {
     const list = read();
     if (!list.length) return;
     let stored = [];
-    try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').items || []; } catch { return; }
+    try { stored = readRawLibrary()?.items || []; } catch { return; }
     const known = new Set(stored.map(x => canonicalUrl(x.url)));
     const rest = list.filter(e => !known.has(canonicalUrl(e.url)));
     if (rest.length !== list.length) write(rest);
@@ -58,7 +58,7 @@ globalThis.SaveGuard = (() => {
     if (!d) { d = document.createElement('dialog'); d.id = 'saveFind'; document.body.appendChild(d); }
     found = candidates();
     d.innerHTML = `<h2>消えたリンクを探す</h2>
-      <p>いまの一覧は${state.items.length}件、この端末の使用量は約${usage().toFixed(1)}MBです。${found.length ? `一覧にないURLが${found.length}件見つかりました。自分で削除したものや、見ただけで保存しなかったものも混ざります。` : 'この端末の控えには、一覧にないURLは見つかりませんでした。'}</p>
+      <p>いまの一覧は${state.items.length}件、この端末の使用量は約${usage().toFixed(1)}MB（上限 約5MB）です。一覧の置き場所：${globalThis.LibraryStore?.mode === 'idb' ? '新しい場所' : 'これまでの場所'}。${found.length ? `一覧にないURLが${found.length}件見つかりました。自分で削除したものや、見ただけで保存しなかったものも混ざります。` : 'この端末の控えには、一覧にないURLは見つかりませんでした。'}</p>
       ${found.map((x, i) => `<div class="found"><b>${escapeHtml(x.title)}</b><small>${escapeHtml(x.url)}</small><small>${escapeHtml(x.from)}${x.at ? '・' + escapeHtml(new Date(x.at).toLocaleString('ja-JP')) : ''}・「${escapeHtml(x.name)}」</small>
         <div class="m-row"><button class="btn primary" type="button" data-save-restore="${i}">一覧に戻す</button>${x.from === '保存の途中' ? `<button class="btn" type="button" data-save-drop="${i}">この控えを捨てる</button>` : ''}</div></div>`).join('')}
       <div class="m-row"><button class="btn" type="button" data-save-close>閉じる</button></div>`;
@@ -78,6 +78,6 @@ globalThis.SaveGuard = (() => {
     else if ('saveDrop' in d) { drop(found[d.saveDrop].url); openFind(); }
     else { const x = found[d.saveRestore]; try { quickSaveUrl(x.url, x.name, { direct: true }); } catch { /* 帯で知らせる */ } openFind(); }
   });
-  window.addEventListener('load', () => setTimeout(showUnfinished, 300));
+  if (document.readyState === 'complete') setTimeout(showUnfinished, 300); else window.addEventListener('load', () => setTimeout(showUnfinished, 300));
   return { begin, settle };
 })();
