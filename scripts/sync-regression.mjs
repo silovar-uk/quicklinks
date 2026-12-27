@@ -83,7 +83,8 @@ async function testStaleRecovery(name, browserType) {
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    await openSeeded(page, syncMeta({ syncing: true }));
+    // 起動直後の自動同期が次の知らせで上書きしないよう、未同期の変更はなしにする
+    await openSeeded(page, syncMeta({ syncing: true, dirty: false }));
     const result = await page.evaluate(metaKey => {
       const publicMeta = window.QuickLinksSync.getMeta();
       const stored = JSON.parse(localStorage.getItem(metaKey));
