@@ -72,6 +72,7 @@
       recoveredInterruptedSync = x.syncing === true;
       const next = {
         ...d, ...x,
+        observed: x.observed || x.base || null,
         // syncing は通信中だけの実行時状態。前回セッションの値は絶対に引き継がない。
         syncing: false,
         endpoint: String(x.endpoint || d.endpoint).replace(/\/$/, ''),
@@ -94,6 +95,9 @@
     if(meta.enabled && prior?.vaultId===meta.vaultId) meta.tombstones=mergeTombstones(prior.tombstones,meta.tombstones);
     const stored = clone(meta);
     delete stored.syncing;
+    // observed は変更に気づくための全件の写し。端末の容量を1件分の一覧まるごと使うので書かない。
+    // 起動時は base(最後に同期した内容)と比べれば、未同期の変更に気づける。
+    if(stored.base) delete stored.observed;
     localStorage.setItem(META_KEY, JSON.stringify(stored));
     window.dispatchEvent(new CustomEvent('quicklinks-sync-meta'));
   }
@@ -1345,8 +1349,11 @@
   });
   addUi();
   // A pre-existing thought library must join sync even before the next user edit.
-  if (meta.enabled) { observe(); if (meta.dirty) scheduleAutoSync(); }
-  if (meta.enabled && !meta.observed) { meta.observed = payload(); saveMeta(); }
+  // 容量がいっぱいで書けなくても、ここで止まって同期と復元の機能ごと消えないようにする
+  try {
+    if (meta.enabled) { observe(); if (meta.dirty) scheduleAutoSync(); }
+    if (meta.enabled && !meta.observed) { meta.observed = payload(); saveMeta(); }
+  } catch (e) { console.warn('sync startup failed', e); }
   try {
     if (location.hash.includes('pair=')) {
       const pairBackup = clone(meta);
