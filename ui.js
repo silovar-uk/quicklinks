@@ -340,7 +340,7 @@ function openPastedUniversalUrl(e, mobile = false) {
   openUniversalUrl(intent.url, { name: intent.name, mobile });
 }
 
-function quickSaveUrl(rawUrl, projectName = '未分類') {
+function quickSaveUrl(rawUrl, projectName = '未分類', { direct = false } = {}) {
   const url = exactInputUrl(rawUrl);
   if (!url) return null;
   const dup = findDuplicate(url);
@@ -351,7 +351,8 @@ function quickSaveUrl(rawUrl, projectName = '未分類') {
     return dup;
   }
 
-  if (xPostIdentity(url)) {
+  globalThis.SaveGuard?.begin(url, projectName);
+  if (xPostIdentity(url) && !direct) {
     openLinkSheet({url,initialCat:projectName});
     void saveLink();
     return null;
@@ -414,7 +415,14 @@ async function flyInto(card, target) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const a = card.getBoundingClientRect(), b = target.getBoundingClientRect();
   target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 240, delay: 180 });
-  await card.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.15)`, opacity: 0 }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }).finished;
+  const fly = card.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.15)`, opacity: 0 }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
+  // 動きは飾り。中断されても、途中でアプリを切り替えられても、保存は必ず先へ進める
+  await new Promise(done => {
+    fly.finished.then(done, done);
+    setTimeout(done, 450);
+    document.addEventListener('visibilitychange', done, { once: true });
+    window.addEventListener('pagehide', done, { once: true });
+  });
 }
 // 引き出しを押したら、カードをその引き出しへ吸い込ませてから保存する
 // (確かめてから入れたいときは「引き出しを選ぶ」。間違えても、知らせの「変える」で掛け替えられる)
@@ -422,6 +430,7 @@ async function dropIntoDrawer(btn) {
   const strip = btn.closest('.hand-drawers'), { url, urlSaveTo: name } = btn.dataset;
   if (strip.dataset.busy) return; // 二度押しで二重に入れない
   strip.dataset.busy = '1';
+  globalThis.SaveGuard?.begin(url, name);
   await flyInto(strip.previousElementSibling, btn);
   closeSheet($('searchSheet'));
   quickSaveUrl(url, name);
@@ -604,7 +613,7 @@ function renderManage() {
       <div class="m-sec" id="manageSync"></div>
       <div class="m-sec" id="care"></div>
       <div class="m-sec"><h3>データ</h3><p>JSONで書き出し・読み込みができます。形式はこれまでと同じです。</p>
-        <div class="m-row"><button class="btn" type="button" id="exportBtn">JSONを書き出す</button></div>
+        <div class="m-row"><button class="btn" type="button" id="exportBtn">JSONを書き出す</button><button class="btn" type="button" data-save-find>消えたリンクを探す</button></div>
         <div class="m-row"><textarea id="importText" class="textarea" placeholder="ここにJSONを貼り付け"></textarea></div>
         <div class="m-row"><label class="switch"><input type="radio" name="importMode" id="importModeMerge" value="merge" checked>統合</label><label class="switch"><input type="radio" name="importMode" id="importModeReplace" value="replace">置き換え</label><button class="btn primary" type="button" id="runImportBtn">取り込む</button></div>
       </div>
@@ -1163,6 +1172,7 @@ async function fileInto(name, tile) {
   if (F.filing || F.saving) return; // 二度押し・取得中・飛んでいるあいだでは入れ先を変えない
   F.filing = true;
   F.cat = name;
+  globalThis.SaveGuard?.begin($('fUrl').value.trim(), name);
   const n = tile?.querySelector('.n');
   if (!xPostIdentity($('fUrl').value.trim())) {
     if (n) n.textContent = Number(n.textContent) + 1; else tile?.insertAdjacentHTML('beforeend', '<span class="n">1</span>');
@@ -1476,6 +1486,7 @@ async function saveLink(options = {}) {
   if (linkPick.pending()) linkPick.pick(linkPick.pending());
   if (isCategoryBlank(F.cat)) { askForCat(); return; }
   if (F.mode === 'add' && findDuplicate(url)) { checkDup(); toast('保存済みのURLです。既存のリンクを編集してください'); return; }
+  if (F.mode === 'add') globalThis.SaveGuard?.begin(url, F.cat);
   const addX = F.mode === 'add' && !!xPostIdentity(url);
   if (addX && F.descriptionUrl && F.descriptionUrl !== inputUrl) {
     if (F.autoTitle && $('fTitle').value === F.autoTitle) $('fTitle').value = '';

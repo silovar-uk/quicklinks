@@ -93,8 +93,14 @@ jobs:
           node --check core.js
           node --check ui.js
           node --check json-import.js
+          node --check save-guard.js
           node --check scripts/mobile-shell-regression.mjs
           node --check scripts/thoughts-tasks-regression.mjs
+
+      - name: Run save guard regression QA
+        env:
+          LOCAL_URL: http://127.0.0.1:4173/
+        run: node scripts/save-guard-regression.mjs
 
       - name: Run thoughts-to-tasks acceptance QA
         env:
