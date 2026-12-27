@@ -19,7 +19,7 @@ async function run(name, engine) {
       localStorage.removeItem('quick-links-sync-v1');
     });
     await page.reload({waitUntil:'domcontentloaded'});
-    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
     await page.locator('#ql-thought-input').fill('イベント運営のマニュアルを作りたい');
     await page.locator('#ql-thought-task-flag').check();
     await page.locator('#ql-save').click();
@@ -54,7 +54,7 @@ async function run(name, engine) {
     notes=await getNotes();
     assert.equal(notes[0].task.status,'open',name+': reopened');
 
-    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
     await page.locator('#ql-thought-input').fill('必要なことを思いついた');
     await page.locator('#ql-save').click();
     notes=await getNotes();
