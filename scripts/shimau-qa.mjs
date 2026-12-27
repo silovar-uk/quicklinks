@@ -170,11 +170,13 @@ const checks = [
   }),
 
   // P2 守「新しい引き出しは、＋の札から」
-  check('P2', 'スマホ:打つ欄は出さず、札を3列で全部並べる。先頭は「＋ 新しい引き出し」、続いて最近使った順、未分類は最後', async () => {
+  check('P2', 'スマホ:名前で探す欄を出し(キーボードは出さない)、札を3列で全部並べる。先頭は「＋ 新しい引き出し」、続いて最近使った順、未分類は最後', async () => {
     await eachEngine(async (b, name) => {
       const { page, context } = await open(b, SE, mobile);
       await openAdd(page); await pasteUrl(page, NEW_URL('tiles-' + name));
-      assert.equal(await page.locator('#fCat').isVisible(), false, `${name}: 名前の欄が出ている`);
+      // 2026-12-08:探す・作る欄は、スマホでもはじめから出す
+      assert.equal(await page.locator('#fCat').isVisible(), true, `${name}: 名前で探す欄がない`);
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), 'fCat', `${name}: 開いただけでキーボードが出る`);
       assert.equal(await page.locator('#fCatAll').isVisible(), false, `${name}: 「すべて」が出ている`);
       const tiles = await page.locator('#fTags .tag:visible').evaluateAll(els => els.map(el => el.hasAttribute('data-add') ? '＋' : el.dataset.name));
       assert.equal(tiles.length, DRAWERS.length + 1, `${name}: 並んだ札 ${tiles.length}`);
@@ -287,11 +289,11 @@ const checks = [
     await page.locator('#toast button').click();
     assert.equal((await stored(page)).projects.includes('掛け替え先'), false, '空の引き出しが残った'); await context.close();
   }),
-  check('P2', 'PCは今までどおり:名前の欄に打って選ぶ。「＋ 新しい引き出し」の札は出さない', async b => {
+  check('P2', 'PC:名前の欄に打って選ぶ。「＋ 新しい引き出し」の札からも作れる', async b => {
     const { page, context } = await open(b, PC);
     await openAdd(page);
     assert.equal(await page.locator('#fCat').isVisible(), true, 'PCで名前の欄がない');
-    assert.equal(await page.locator('#fTags [data-add]').isVisible(), false, 'PCで「＋」の札が出る'); await context.close();
+    assert.equal(await page.locator('#fTags [data-add]').isVisible(), true, 'PCで「＋」の札がない'); await context.close();
   }),
 
   // P3 破「押せば、入る」

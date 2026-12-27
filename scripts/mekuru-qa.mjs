@@ -33,7 +33,8 @@ function fixture(now) {
     link('link-x-auto', 'Xユーザーのデザインのメモ帳さん: 「配色に迷ったら、まず白黒だけで組んでから1色足す。」 / X', 'https://x.com/memo_design_jp/status/1', 'デザイン', '配色に迷ったら、まず白黒だけで組んでから1色足す。', at(20)),
     link('link-x-handle', 'Xユーザーのねこと暮らす（@neko_kurasu）さん', 'https://x.com/neko_kurasu/status/2', 'ほっこり', '雨の日だけ窓辺で外を眺める猫。毎回同じ場所で、同じ姿勢。', at(40)),
     link('link-x-en', 'つむぎ (@tsumugi_slides) on X', 'https://x.com/tsumugi_slides/status/3', '学び', '資料は結論から書く。見出しを文にするだけで伝わる。', at(64)),
-    link('link-yt', '子猫がはじめて雪を見た日 - YouTube', 'https://m.youtube.com/watch?v=qa1', 'ほっこり', '作成した動画を友だち、家族、世界中の人たちと共有', at(33)),
+    // 定型文は「ページの説明」に入っているときだけ隠す(自分メモは、何が書いてあってもそのまま出す)
+    { ...link('link-yt', '子猫がはじめて雪を見た日 - YouTube', 'https://m.youtube.com/watch?v=qa1', 'ほっこり', '', at(33)), description: '作成した動画を友だち、家族、世界中の人たちと共有' },
     link('link-note', '視点と視野と視座を整理してみた｜やまもと', 'https://note.com/yamamoto/n/qa2', '学び', '視点・視野・視座の違いを図で整理した記事。', at(70)),
     link('link-deck', '伝わるスライドの作り方 - Speaker Deck', 'https://speakerdeck.com/sample/qa3', 'パワポ', '発表資料。', at(88)),
     link('link-gpt', 'ChatGPT', 'https://chatgpt.com/', 'ツール', '', at(150), 12),
@@ -243,7 +244,7 @@ const checks = [
     await page.waitForFunction(() => !document.querySelector('#linkSheet').open);
     assert.equal(await page.locator('#lib .item.flash').count(), 1, '光るカードがない');
     if (!MOCK) {
-      const allowed = ['addedAt', 'archived', 'clickCount', 'clickHistory', 'description', 'descriptionSource', 'descriptionUpdatedAt', 'favoriteExpiry', 'favoriteType', 'id', 'isFavorite', 'lastClickedAt', 'note', 'projectName', 'title', 'updatedAt', 'url'];
+      const allowed = ['addedAt', 'archived', 'clickCount', 'clickHistory', 'description', 'descriptionSource', 'descriptionUpdatedAt', 'favoriteExpiry', 'favoriteType', 'id', 'isFavorite', 'lastClickedAt', 'note', 'projectName', 'title', 'updatedAt', 'url', 'video', 'xAccount'];
       const s = await stored(page);
       s.items.forEach(x => Object.keys(x).forEach(k => assert.ok(allowed.includes(k), `リンクに新しい項目 ${k}`)));
       s.promptMemos.forEach(x => assert.deepEqual(Object.keys(x).sort(), ['body', 'categoryName', 'copyCount', 'createdAt', 'id', 'lastCopiedAt', 'title', 'updatedAt']));
@@ -317,12 +318,20 @@ const checks = [
     const before = await page.locator('#fTitle').inputValue();
     await page.locator('#fRefetch').click();
     await page.locator('#fDiff').waitFor({ state: 'visible', timeout: 8000 });
-    const titleBox = page.locator('#dTitle');
-    if (await titleBox.count()) {
-      if (!MOCK) assert.equal(await titleBox.isChecked(), true, 'URLのままのタイトルなのに差し替えが既定でない');
-      await page.locator('#dApply').click();
-      if (!MOCK) assert.notEqual(await page.locator('#fTitle').inputValue(), before);
-    } else await page.locator('#dApply').click();
+    if (MOCK) await page.locator('#dApply').click();
+    else {
+      // 2026-12-21:取り直した内容はその場でフォームに入る(「フォームに反映」は押さない)。チェックを外せば元に戻り、保存で確定する
+      const titleBox = page.locator('#dTitle'), title = page.locator('#fTitle');
+      assert.equal(await titleBox.isChecked(), true, 'URLのままのタイトルなのに差し替えが既定でない');
+      assert.equal(await title.inputValue(), '取り直したタイトル');
+      await titleBox.uncheck(); assert.equal(await title.inputValue(), before, 'チェックを外しても元に戻らない');
+      await titleBox.check(); assert.equal(await title.inputValue(), '取り直したタイトル');
+      assert.equal((await stored(page)).items.find(x => x.id === id).title, before, '保存する前に書き換わった');
+      await page.locator('#fSave').click();
+      await page.waitForFunction(() => !document.querySelector('#linkSheet').open);
+      const saved = (await stored(page)).items.find(x => x.id === id);
+      assert.equal(saved.title, '取り直したタイトル'); assert.equal(saved.description, '取り直した説明');
+    }
     await context.close();
   }),
   check('P2', '編集:ログインが必要なページは取得せず、今の内容を残してブックマークレットを案内する', async b => {
@@ -385,11 +394,13 @@ const checks = [
   check('P3', '見る長さ:「さっと」はXとショートだけ、「じっくり」はXを含まない', async b => {
     const { page, context } = await open(b, PC);
     await page.locator('.kinds [data-kind="quick"]').click();
+    // Xは「X・投稿者」と出る
+    const short = s => /^(X(・.*)?|ショート)$/.test(s.trim());
     const quick = await page.locator('#deckTrack .card .src').allInnerTexts();
-    assert.ok(quick.length && quick.every(s => ['X', 'ショート'].includes(s.trim())), `さっと: ${[...new Set(quick)].join(',')}`);
+    assert.ok(quick.length && quick.every(short), `さっと: ${[...new Set(quick)].join(',')}`);
     await page.locator('.kinds [data-kind="deep"]').click();
     const deep = await page.locator('#deckTrack .card .src').allInnerTexts();
-    assert.ok(deep.length && !deep.some(s => ['X', 'ショート'].includes(s.trim())), `じっくり: ${[...new Set(deep)].join(',')}`);
+    assert.ok(deep.length && !deep.some(short), `じっくり: ${[...new Set(deep)].join(',')}`);
     await context.close();
   }),
   check('P3', '削除:束から消え、「元に戻す」で同じ位置に戻る', async b => {
