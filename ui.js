@@ -107,6 +107,24 @@ function cardHtml(item, i, cur, mem) {
     <div class="card-actions"><a class="btn primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" data-open>${v.src === '復元待ち' ? '復元詳細' : '開く'}</a>${recoveryGptLink(item,'btn quiet')}<button class="btn quiet" type="button" data-letgo>削除</button><button class="btn quiet more" type="button" data-more aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${v.postText ? '全文を読む' : ICON.more}</button></div>
   </article>`;
 }
+// 束は枚数ぶんの枠だけ置き、中身は今のカードの前後だけ描く(全件を描くと、件数に比例して重くなる)
+const DECK_NEAR = 15;
+let deckMake = null;
+function deckCards(n, pos, idAt, make) {
+  deckMake = make;
+  const all = n <= DECK_NEAR * 2 + 10;
+  return Array.from({ length: n }, (_, i) => all || Math.abs(i - pos) <= DECK_NEAR ? make(i) : `<article class="card is-blank" data-id="${escapeHtml(idAt(i))}" data-index="${i}" aria-hidden="true"></article>`).join('');
+}
+function fillDeck(pos) {
+  const track = $('deckTrack');
+  let filled = false;
+  for (let i = Math.max(0, pos - DECK_NEAR); i <= pos + DECK_NEAR; i++) {
+    const el = track.children[i];
+    if (!el) break;
+    if (el.classList.contains('is-blank') && deckMake) { el.outerHTML = deckMake(i); filled = true; }
+  }
+  return filled;
+}
 function renderDeck() {
   const show = U.view === 'links' && !U.query.trim();
   $('deck').hidden = !show;
@@ -118,7 +136,7 @@ function renderDeck() {
   $$('.kinds [data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === U.kind)));
   const track = $('deckTrack');
   track.innerHTML = n
-    ? mk.order.map((id, i) => cardHtml(find('link', id), i, pos, mk.mem)).join('') + `<div class="card-end">今日の束はここまで。<br>明日はまた違う順番で並びます。</div>`
+    ? deckCards(n, pos, i => mk.order[i], i => cardHtml(find('link', mk.order[i]), i, pos, mk.mem)) + `<div class="card-end">今日の束はここまで。<br>明日はまた違う順番で並びます。</div>`
     : `<div class="card-end">この条件の束はありません。</div>`;
   const card = track.children[pos];
   if (card) track.scrollLeft = card.offsetLeft - 16;
@@ -135,6 +153,7 @@ function markCurrent(p) {
   if (!n) return 0;
   p = Math.max(0, Math.min(n - 1, p));
   deckSetPos(key, p);
+  fillDeck(p);
   $$('#deckTrack .card').forEach((c, i) => c.classList.toggle('is-current', i === p));
   $('deckCount').textContent = `今日の束 ${p + 1} / ${n}`;
   $('deckPrev').disabled = p <= 0;
@@ -158,6 +177,28 @@ function passesUi(item) {
   if (U.kind === 'quick' && k !== 'quick') return false;
   if (U.kind === 'deep' && k !== 'deep') return false;
   return true;
+}
+// 一覧は少しずつ描く(件数・検索・並べ替えは、いつも全件が対象)。
+// 「ぜんぶ」を新しい順で見ているときは直近1か月分、ほかは60件から。続きはボタンで足す
+const LIST_STEP = 60, LIST_MIN = 30;
+const listPage = { key: '', shown: {}, next: {}, reveal: '' };
+function pageList(list, slot, { dateOf = null, idOf = x => x.id } = {}) {
+  const key = [U.view, U.drawer, U.kind, U.query.trim(), state.linkSort].join('\n');
+  if (listPage.key !== key) Object.assign(listPage, { key, shown: {}, next: {} });
+  let base = LIST_STEP;
+  if (dateOf) { const from = Date.now() - 31 * DAY; base = Math.max(LIST_MIN, list.filter(x => dateOf(x) >= from).length); }
+  let n = Math.max(base, listPage.shown[slot] || 0);
+  const at = listPage.reveal ? list.findIndex(x => idOf(x) === listPage.reveal) : -1;
+  if (at >= n) n = at + 1;
+  listPage.shown[slot] = n;
+  if (n >= list.length) { listPage.next[slot] = n; return { list, more: '' }; }
+  let next = n + LIST_STEP;
+  if (dateOf) { // 次に出る1件の月を、最後まで
+    const d = new Date(dateOf(list[n])), first = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    next = Math.max(n + LIST_MIN, n + list.slice(n).filter(x => dateOf(x) >= first).length);
+  }
+  listPage.next[slot] = next;
+  return { list: list.slice(0, n), more: `<div class="list-more"><button class="btn" type="button" data-list-more="${slot}">${dateOf ? '前の月を見る' : '続きを見る'}（残り${list.length - n}件）</button></div>` };
 }
 function libList() {
   const list = state.items.filter(item => !item.archived && passesUi(item));
@@ -276,6 +317,7 @@ function keepPlace(fn) {
   const watching = hand() && U.view === 'links' && ($('deck').hidden || $('deck').getBoundingClientRect().bottom <= top);
   const anchor = watching ? [...c.querySelectorAll('#lib .item')].find(el => el.getBoundingClientRect().bottom > top) : null;
   const id = anchor?.id, y = anchor?.getBoundingClientRect().top;
+  if (id?.startsWith('item-')) listPage.reveal = id.slice(5); // 見ていたカードは、描き直しても必ず残す
   fn();
   const now = id && document.getElementById(id);
   if (now) c.scrollTop += now.getBoundingClientRect().top - y;
@@ -286,6 +328,7 @@ function focusSavedItem(id) {
   U.view = 'links';
   U.drawer = 'ALL';
   U.kind = 'all';
+  listPage.reveal = id;
   render();
   const el = $('item-' + id);
   if (el) {
@@ -556,10 +599,12 @@ function renderLib() {
     $('libTitle').textContent = `「${q}」`;
     $('libCount').textContent = `${r.links.length + r.prompts.length}件`;
     sel.hidden = true;
+    const page = pageList(r.links, 'search');
     let i = 0, html = bulkSearchButton(r.links);
     if (r.links.length) {
-      html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${r.links.map(l => itemHtml(l, q, i++)).join('')}</div>`;
+      html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${page.list.map(l => itemHtml(l, q, i++)).join('')}</div>${page.more}`;
     }
+    i = r.links.length;
     if (r.prompts.length) html += `<div class="group-head">プロンプト <span class="n">${r.prompts.length}件</span></div><div role="list">${r.prompts.slice(0, 20).map(p => rowHtml(p, q, i++)).join('')}</div>`;
     $('lib').innerHTML = html || `<div class="empty"><b>見つかりませんでした</b>別の言葉か、ひらがなで打ってみてください。</div>`;
     $('lib').classList.add('list1');
@@ -576,11 +621,15 @@ function renderLib() {
   sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
   if (!list.length) { $('lib').innerHTML = recoveryBulk+`<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
-    const groups = new Map();
-    list.forEach(l => { const d = new Date(l.addedAt), k = `${d.getFullYear()}年${d.getMonth() + 1}月`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
-    $('lib').innerHTML = [...groups].map(([k, arr]) => `<div class="month">${k}に保存 <span class="n">${arr.length}件</span></div><div class="grid">${arr.map(l => itemHtml(l)).join('')}</div>`).join('');
+    const monthOf = l => { const d = new Date(l.addedAt); return `${d.getFullYear()}年${d.getMonth() + 1}月`; };
+    const page = pageList(list, 'lib', { dateOf: state.linkSort === 'recent' && U.drawer === 'ALL' && U.kind === 'all' ? l => timeValue(l.addedAt) : null });
+    const total = new Map(), groups = new Map();
+    list.forEach(l => { const k = monthOf(l); total.set(k, (total.get(k) || 0) + 1); });
+    page.list.forEach(l => { const k = monthOf(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
+    $('lib').innerHTML = [...groups].map(([k, arr]) => `<div class="month">${k}に保存 <span class="n">${total.get(k)}件</span></div><div class="grid">${arr.map(l => itemHtml(l)).join('')}</div>`).join('') + page.more;
   } else {
-    $('lib').innerHTML = `<div class="grid" style="margin-top:12px">${list.map(l => itemHtml(l)).join('')}</div>`;
+    const page = pageList(list, 'lib');
+    $('lib').innerHTML = `<div class="grid" style="margin-top:12px">${page.list.map(l => itemHtml(l)).join('')}</div>${page.more}`;
   }
   if(recoveryBulk)$('lib').insertAdjacentHTML('afterbegin',recoveryBulk);
 }
@@ -1551,6 +1600,7 @@ async function saveLink(options = {}) {
   if (!hand()) {
     U.view = 'links';
     if (F.mode !== 'edit') { U.drawer = 'ALL'; U.kind = 'all'; }
+    listPage.reveal = item.id;
   }
   save(); keepPlace(render);
   if (F.mode !== 'edit' && (needsVideoRepair(item) || looksPlaceholder(item.title, item.url) || needsLinkDescriptionRepair(item))) {
@@ -1809,6 +1859,7 @@ render = function () {
   window.QLThoughts?.syncVisibility?.();
   renderLib();
   window.QLThoughts?.renderLibrary?.({ U, state, itemHtml, highlight });
+  listPage.reveal = '';
   renderPrompts();
   $('manage').hidden = U.view !== 'manage' || !!U.query.trim();
   if (!$('manage').hidden) renderManage();
@@ -1821,6 +1872,8 @@ render = function () {
 /* ============ イベント ============ */
 document.addEventListener('click', e => {
   const t = e.target;
+  const more = t.closest('[data-list-more]');
+  if (more) { const slot = more.dataset.listMore; listPage.shown[slot] = listPage.next[slot]; render(); return; }
   const bulk = t.closest('[data-bulk-search]');
   if (bulk) { openBulkSearch(bulk.dataset.bulkSearch === 'mobile'); return; }
   const closeBtn = t.closest('[data-close]');
@@ -1994,8 +2047,10 @@ $('searchInput').addEventListener('keydown', e => {
     const { combined } = searchResultList();
     if (!combined.length) return;
     U.active = Math.max(0, Math.min(combined.length - 1, U.active + (e.key === 'ArrowDown' ? 1 : -1)));
-    renderLib();
     const r = combined[U.active];
+    listPage.reveal = r.kind === 'link' ? r.item.id : '';
+    renderLib();
+    listPage.reveal = '';
     $(`${r.kind === 'link' ? 'item' : 'row'}-${r.item.id}`)?.scrollIntoView({ block: 'nearest' });
     return;
   }

@@ -667,3 +667,7 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 #saveFind .found b{display:block;font-size:14px}
 #saveFind .found small{display:block;font-size:12px;color:#666}
 #saveFind .m-row{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+
+/* 一覧の続き */
+.list-more{display:flex;justify-content:center;padding:16px 0 8px}
+.list-more .btn{min-height:44px;padding:0 20px}
