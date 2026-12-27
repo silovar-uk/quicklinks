@@ -167,8 +167,7 @@ const checks = [
     const before = await page.locator('#center').evaluate(el => el.scrollTop);
     await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(NEW_URL('stay'));
     await page.locator('.hand-drawers [data-url-save-to="しごと"]').click();
-    await page.locator('#linkSheet[open] #fTags [data-name="しごと"]').click();
-    await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
     await page.waitForTimeout(200);
     assert.equal((await itemOf(page, NEW_URL('stay')))?.projectName, 'しごと');
     assert.equal(await page.locator('#chips [aria-pressed="true"]').getAttribute('data-drawer'), 'あとで読む', '保存で引き出しが切り替わった');
@@ -429,12 +428,11 @@ const checks = [
       assert.ok(hit >= 43, `${name}: 押せる高さ ${hit}px`); await context.close();
     });
   }),
-  check('P3', '未分類を明示して保存した後、知らせの「変える」で掛け替えシートが開く', async b => {
+  check('P3', '未分類へ保存した後、知らせのボタンで掛け替えシートが開く', async b => {
     const { page, context } = await open(b, SE, mobile);
     await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(NEW_URL('later-refile'));
     await page.locator('.hand-drawers [data-url-save-to="未分類"]').click();
-    await page.locator('#linkSheet[open] #fTags [data-name="未分類"]').click();
-    await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
     await page.locator('#toast button').click();
     await page.locator('#refileSheet[open]').waitFor();
     await page.locator('#rTags [data-name="しごと"]').click();
