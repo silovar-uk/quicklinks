@@ -430,9 +430,10 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
     }
     const track = byId('deckTrack');
     byId('deckCount').textContent = order.length ? `今日の束 ${position+1} / ${order.length}` : '';
-    const body = order.map((e,i) => e.kind === 'thought'
-      ? thoughtDeckHtml(findNote(e.id),i,position)
-      : cardHtml(findLink(e.id),i,position,mk.mem)).join('');
+    const make = i => order[i].kind === 'thought'
+      ? thoughtDeckHtml(findNote(order[i].id),i,position)
+      : cardHtml(findLink(order[i].id),i,position,mk.mem);
+    const body = typeof deckCards === 'function' ? deckCards(order.length,position,i=>order[i].id,make) : order.map((_,i)=>make(i)).join('');
     track.innerHTML = body + (order.length
       ? '<div class="card-end">今日の束はここまで。<br>また違う順番で出会えます。</div>'
       : '<div class="card-end">この条件の束はありません。</div>');
@@ -447,6 +448,7 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
   }
   function markCurrent(index) {
     position = Math.min(Math.max(0,index),Math.max(0,order.length - 1));
+    if (typeof fillDeck === 'function' && fillDeck(position)) observePreviews();
     byId('deckTrack').querySelectorAll('.card').forEach((c,i) =>
       c.classList.toggle('is-current',i === position));
     byId('deckCount').textContent = order.length ? `今日の束 ${position+1} / ${order.length}` : '';
@@ -566,18 +568,23 @@ function renderLibrary({U,state,itemHtml}) {
       root.innerHTML='<div class="grid ql-task-list">'+records.map(e=>thoughtItemHtml(e.item)).join('')+'</div>';
       return;
     }
+    // 描くのは直近1か月分から(件数は全件)。絞り方は ui.js の一覧と同じ
+    const page = typeof pageList === 'function'
+      ? pageList(records,'mixed-'+listMode+'-'+selectedTag,{idOf:e=>e.item.id,dateOf:sort==='recent' ? e=>e.date||0 : null})
+      : {list:records,more:''};
     if (sort === 'recent' || sort === 'oldest') {
-      const groups = new Map();
-      for (const e of records) {
-        const d = e.date ? new Date(e.date) : null;
-        const label = d ? `${d.getFullYear()}年${d.getMonth()+1}月` : '日付不明';
+      const groups = new Map(), total = new Map();
+      const labelOf = e => {const d=e.date ? new Date(e.date) : null;return d ? `${d.getFullYear()}年${d.getMonth()+1}月` : '日付不明'};
+      for (const e of records) {const k=labelOf(e);total.set(k,(total.get(k)||0)+1)}
+      for (const e of page.list) {
+        const label = labelOf(e);
         if (!groups.has(label)) groups.set(label,[]);
         groups.get(label).push(e);
       }
       root.innerHTML = [...groups.entries()].map(([date,items])=>
-        `<div class="month">${h(date)}に保存 <span class="n">${items.length}件</span></div>
-        <div class="grid">${items.map(e=>e.kind==='link'?itemHtml(e.item):thoughtItemHtml(e.item)).join('')}</div>`).join('');
-    } else root.innerHTML = `<div class="grid" style="margin-top:12px">${records.map(e=>e.kind==='link'?itemHtml(e.item):thoughtItemHtml(e.item)).join('')}</div>`;
+        `<div class="month">${h(date)}に保存 <span class="n">${total.get(date)}件</span></div>
+        <div class="grid">${items.map(e=>e.kind==='link'?itemHtml(e.item):thoughtItemHtml(e.item)).join('')}</div>`).join('') + page.more;
+    } else root.innerHTML = `<div class="grid" style="margin-top:12px">${page.list.map(e=>e.kind==='link'?itemHtml(e.item):thoughtItemHtml(e.item)).join('')}</div>${page.more}`;
   }
 
   function renderMobileSearch(query) {

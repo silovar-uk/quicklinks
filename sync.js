@@ -643,7 +643,7 @@
     return { conflict:false, etag:r.headers.get('ETag') || '' };
   }
 
-  const BACKUP_KEY='quick-links-sync-last-good-v1';
+  const BACKUP_KEY='quick-links-sync-last-good-v1', PREVIOUS_KEY='quick-links-sync-previous-good-v1';
   const RECOVERY_JOURNAL='quick-links-recovery-inbox-v1';
   function readRecoveryJournal() {
     try {const x=JSON.parse(localStorage.getItem(RECOVERY_JOURNAL)||'{}');return x?.[meta.vaultId||'local']||{};}catch(_){return {};}
@@ -890,12 +890,13 @@
     history.replaceState(null,'',location.pathname+location.search);
     showRecoveryPanel(null,key);
   }
+  // 控えの本体は IndexedDB(backup-store.js)。引っ越し前や IndexedDB が使えない端末のぶんは localStorage にある
   function backups() {
-    const out=[];
-    for(const key of [BACKUP_KEY,'quick-links-sync-previous-good-v1']) {
-      try {const x=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(x?.data?.links))out.push(x);}catch(_){}
+    const out=[...(window.QuickLinksBackups?.list()||[])], seen=new Set(out.map(b=>b.savedAt));
+    for(const key of [BACKUP_KEY,PREVIOUS_KEY]) {
+      try {const x=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(x?.data?.links)&&!seen.has(x.savedAt)){seen.add(x.savedAt);out.push(x);}}catch(_){}
     }
-    return out;
+    return out.sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
   }
   function downloadBackup(b) {
     const data=b.data;
@@ -936,7 +937,7 @@
       }
     }
   }
-  function protectBeforeWrite(local,data) {
+  async function protectBeforeWrite(local,data) {
     validateMerged(data);
     const nextIds=ids(data.links);
     // Only a tombstone or a verified one-to-one bootstrap alias can explain a missing ID.
@@ -949,11 +950,13 @@
     // Keep useful recovery points instead of rotating them away on additions/no-op syncs.
     const changes=diff(local,data);
     if(['links','prompts','thoughts'].some(k=>changes[k].deleted||changes[k].updated) || !same(local.recovery||[],data.recovery||[])) {
+      const entry={savedAt:now(),data:local};
+      if(await window.QuickLinksBackups?.add(entry)) return;
       const previous=localStorage.getItem(BACKUP_KEY);
       if(previous) {
-        try { localStorage.setItem('quick-links-sync-previous-good-v1',previous); } catch(_) { /* current backup remains mandatory */ }
+        try { localStorage.setItem(PREVIOUS_KEY,previous); } catch(_) { /* current backup remains mandatory */ }
       }
-      localStorage.setItem(BACKUP_KEY,JSON.stringify({savedAt:now(),data:local}));
+      localStorage.setItem(BACKUP_KEY,JSON.stringify(entry));
     }
   }
   function apply(data, etag) {
@@ -1032,7 +1035,7 @@
             const e=Error('同期内容に競合があります');e.code='SYNC_CONFLICT';e.conflicts=recoveredResult.conflicts;throw e;
           }
           const recovered=recoveredResult.conflicts.length?resolveConflicts(recoveredResult.merged,recoveredResult.conflicts,choices):recoveredResult.merged;
-          protectBeforeWrite(local,recovered);
+          await protectBeforeWrite(local,recovered);
           const w = await putRemote(recovered, '', true);
           if (w.conflict) continue;
           const result = { localToShared:diff({links:[],prompts:[],thoughts:[]}, recovered), sharedToLocal:diff(local, recovered) };
@@ -1045,7 +1048,7 @@
           e.code = 'SYNC_CONFLICT'; e.conflicts = x.conflicts; throw e;
         }
         const merged = x.conflicts.length ? resolveConflicts(x.merged, x.conflicts, choices) : x.merged;
-        protectBeforeWrite(local,merged);
+        await protectBeforeWrite(local,merged);
         const w = await putRemote(merged, remote.etag, false);
         if (w.conflict) continue;
         const result = { localToShared:diff(remote.data, merged), sharedToLocal:diff(local, merged) };
