@@ -46,7 +46,7 @@ async function runViewport(browser, baseUrl, prefix, viewport, reducedMotion = '
 
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.evaluate(() => localStorage.clear());
+    await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForApp(page);
 

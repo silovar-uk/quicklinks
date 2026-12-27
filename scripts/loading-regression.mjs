@@ -129,7 +129,7 @@ async function testDirectSuccess(browser) {
     await page.locator('#fTags [data-name="未分類"]').click();
     await page.locator('#linkSheet[open]').waitFor({ state: 'detached' }).catch(() => {});
     const saved = await page.evaluate(() => {
-      const data = JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}');
+      const data = (LibraryStore.read()||{});
       return (data.items || []).find(x => x.url === 'https://qa-success.test/page');
     });
     assert.equal(saved.description, 'Loading regression success', 'fetched description is stored in description');

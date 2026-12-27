@@ -85,7 +85,7 @@ async function seed(page) {
 }
 
 async function readStored(page) {
-  return page.evaluate(key => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  return page.evaluate(key => (LibraryStore.read()||{}), STORAGE_KEY);
 }
 
 async function goToPrompts(page) {
@@ -99,7 +99,7 @@ async function reuseTitles(page) {
 
 async function waitForPromptCopy(page, id, previousCount) {
   await page.waitForFunction(({ key, promptId, count }) => {
-    const stored = JSON.parse(localStorage.getItem(key) || '{}');
+    const stored = (LibraryStore.read()||{});
     const memo = stored.promptMemos?.find(item => item.id === promptId);
     return Number(memo?.copyCount || 0) > count;
   }, { key: STORAGE_KEY, promptId: id, count: previousCount });
@@ -242,7 +242,7 @@ async function runCoreRegression(browser) {
     assert.equal(legacyPrompt.lastCopiedAt, null, 'legacy prompt timestamp default');
     assert.ok(stored.items.some(item => item.id === 'active-import'), 'active import retained');
     assert.equal(stored.items.some(item => item.id === 'archived-import'), false, 'archived import excluded');
-    assert.equal(await page.evaluate(key => localStorage.getItem(key) !== null, STORAGE_KEY), true, 'storage key unchanged');
+    assert.equal(await page.evaluate(key => LibraryStore.read() !== null, STORAGE_KEY), true, 'storage key unchanged');
 
     // プロンプトへ新しい項目を足していないこと
     const allowedPromptKeys = ['body', 'categoryName', 'copyCount', 'createdAt', 'id', 'lastCopiedAt', 'title', 'updatedAt'];

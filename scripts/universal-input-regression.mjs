@@ -27,7 +27,7 @@ async function prepare(context) {
 async function reset(page) {
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
-    localStorage.removeItem('quick-links-mobile-localstorage-v1');
+    LibraryStore.clear();
     localStorage.removeItem('quick-links-mekuru-v1');
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -36,7 +36,7 @@ async function reset(page) {
 }
 
 async function storedLinks(page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || []);
+  return page.evaluate(() => (LibraryStore.read()||{}).items || []);
 }
 
 async function paste(page, selector, value) {
@@ -74,7 +74,7 @@ async function desktop(browser) {
     await page.locator('#fCat').fill('QA分類');
     await page.locator('#fCat').press('Enter');
     await page.locator('#fSave').click();
-    await page.waitForFunction(u => (JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || []).some(x => x.url === u), url);
+    await page.waitForFunction(u => ((LibraryStore.read()||{}).items || []).some(x => x.url === u), url);
     const saved = (await storedLinks(page)).filter(x => x.url === url);
     assert.equal(saved.length, 1);
     assert.equal(saved[0].projectName, 'QA分類');
@@ -128,7 +128,7 @@ async function mobile(browser) {
     await waitSheet(page);
     assert.equal((await storedLinks(page)).length, 0, 'mobile Enter waits for category');
     await page.locator('#fTags [data-name="未分類"]').click();
-    await page.waitForFunction(u => (JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1') || '{}').items || []).some(x => x.url === u), url);
+    await page.waitForFunction(u => ((LibraryStore.read()||{}).items || []).some(x => x.url === u), url);
     assert.equal((await storedLinks(page)).find(x => x.url === url).projectName, '未分類');
     return 'PASS';
   } finally { await context.close(); }

@@ -10,14 +10,14 @@ async function open() {
   const origin = new URL(BASE_URL).origin;
   await context.route(u => u.origin !== origin, r => r.abort());
   const page = await context.newPage();
-  await page.goto(BASE_URL); await page.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [KEY, JSON.stringify({ items: [old], promptMemos: [], projects: ['しごと'] })]);
+  await page.goto(BASE_URL); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [KEY, JSON.stringify({ items: [old], promptMemos: [], projects: ['しごと'] })]);
   await page.reload(); await page.locator('#bottomAdd').waitFor();
   return { context, page };
 }
-const has = (page, url) => page.evaluate(([k, u]) => JSON.parse(localStorage.getItem(k)).items.filter(x => x.url === u).length, [KEY, url]);
+const has = (page, url) => page.evaluate(([k, u]) => (LibraryStore.read()||{items:[]}).items.filter(x => x.url === u).length, [KEY, url]);
 const strip = async (page, url) => { await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(url); await page.locator('.hand-drawers [data-url-save-to="しごと"]').click(); };
 const sheet = async (page, url) => { await page.locator('#bottomAdd').click(); await page.locator('#fUrl').fill(url); await page.waitForTimeout(500); await page.locator('#fTags .tag[data-name="しごと"]').click(); };
-const waitSaved = (page, url) => page.waitForFunction(([k, u]) => JSON.parse(localStorage.getItem(k)).items.some(x => x.url === u), [KEY, url], { timeout: 4000 });
+const waitSaved = (page, url) => page.waitForFunction(([k, u]) => (LibraryStore.read()||{items:[]}).items.some(x => x.url === u), [KEY, url], { timeout: 4000 });
 const waitReady = page => page.evaluate(() => { window.__free = () => Object.keys(localStorage).filter(k => k.startsWith('zz')).forEach(k => localStorage.removeItem(k)); let n = 1 << 20, i = 0; while (n) { try { localStorage.setItem('zz' + i++, 'x'.repeat(n)); } catch { n >>= 1; } } });
 try {
   for (const [name, go] of [['列', strip], ['保存シート', sheet]]) {
@@ -44,7 +44,7 @@ try {
     await page.reload(); await page.locator('#saveGuardBar [data-save-find]').click();
     await page.locator('#saveFind [data-save-restore]').first().click(); await waitSaved(page, url);
     assert.equal(await page.evaluate(k => localStorage.getItem(k), JOURNAL), null);
-    assert.equal(await page.evaluate(([k, u]) => JSON.parse(localStorage.getItem(k)).items.find(x => x.url === u).projectName, [KEY, url]), 'しごと');
+    assert.equal(await page.evaluate(([k, u]) => (LibraryStore.read()||{items:[]}).items.find(x => x.url === u).projectName, [KEY, url]), 'しごと');
     await context.close(); console.log('PASS 押した直後に閉じる'); }
   { // Xの本文を待つあいだに閉じる
     const { context, page } = await open(), url = 'https://x.com/sample/status/1234567890';
@@ -57,10 +57,10 @@ try {
   { // 控えやバックアップから探すだけでは、一覧を書き換えない
     const { context, page } = await open();
     await page.evaluate(() => localStorage.setItem('quick-links-sync-last-good-v1', JSON.stringify({ savedAt: '2026-12-20T00:00:00.000Z', data: { links: [{ id: 'lost', title: '消えたリンク', url: 'https://qa-guard.test/lost', projectName: 'しごと' }] } })));
-    const before = await page.evaluate(k => localStorage.getItem(k), KEY);
+    const before = await page.evaluate(() => JSON.stringify(LibraryStore.read()));
     await page.evaluate(() => { const b = document.createElement('button'); b.dataset.saveFind = ''; document.body.append(b); b.click(); b.remove(); });
     assert.match(await page.locator('#saveFind').innerText(), /消えたリンク/); assert.doesNotMatch(await page.locator('#saveFind').innerText(), /前からあるリンク/);
-    assert.equal(await page.evaluate(k => localStorage.getItem(k), KEY), before);
+    assert.equal(await page.evaluate(() => JSON.stringify(LibraryStore.read())), before);
     await page.screenshot({ path: process.env.SHOT || '/tmp/save-find.png' });
     await page.locator('[data-save-restore]').click(); await waitSaved(page, 'https://qa-guard.test/lost'); assert.equal(await has(page, old.url), 1);
     await context.close(); console.log('PASS 控えから戻す'); }

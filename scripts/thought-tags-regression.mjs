@@ -15,7 +15,7 @@ async function scenario(name, engine, width) {
     await page.goto(URL,{waitUntil:'domcontentloaded'});
     await page.evaluate(()=>{
       localStorage.removeItem('quicklinks-thoughts-v1');
-      localStorage.removeItem('quick-links-mobile-localstorage-v1');
+      LibraryStore.clear();
       localStorage.removeItem('quick-links-sync-v1');
     });
     await page.reload({waitUntil:'domcontentloaded'});

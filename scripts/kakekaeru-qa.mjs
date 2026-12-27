@@ -51,13 +51,13 @@ async function open(browser, viewport, extra = {}, path = '') {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(({ key, value }) => { localStorage.clear(); localStorage.setItem(key, JSON.stringify(value)); }, { key: KEY, value: fixture() });
+  await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(({ key, value }) => { localStorage.clear(); localStorage.setItem(key, JSON.stringify(value)); }, { key: KEY, value: fixture() });
   await page.goto(new URL(path, BASE_URL).href, { waitUntil: 'domcontentloaded' });
   await page.locator('#deckTrack .card, .card-end').first().waitFor({ state: 'attached', timeout: 15000 });
   return { context, page, errors };
 }
 const mobile = { isMobile: true, hasTouch: true };
-const stored = page => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), KEY);
+const stored = page => page.evaluate(key => (LibraryStore.read()||{}), KEY);
 const itemOf = async (page, url) => (await stored(page)).items.find(x => x.url === url);
 const box = (page, sel) => page.locator(sel).first().evaluate(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; });
 const active = page => page.evaluate(() => ({ id: document.activeElement?.id || '', tag: document.activeElement?.tagName || '', cls: document.activeElement?.className || '' }));
