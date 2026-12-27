@@ -100,8 +100,7 @@ function recoveryGptLink(item, cls='btn') {
 function cardHtml(item, i, cur, mem) {
   const v = view(item), r = reasonOf(item, mem);
   return `<article class="card${i === cur ? ' is-current' : ''}" data-id="${escapeHtml(item.id)}" data-index="${i}" aria-label="${i + 1}枚目">
-    <div class="card-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span>${tagBtnHtml(item)}</div>
-    <span class="card-reason${r.hot ? ' hot' : ''}">${escapeHtml(r.text)}</span>
+    <div class="card-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span>${tagBtnHtml(item)}<span class="card-reason${r.hot ? ' hot' : ''}">${escapeHtml(r.text)}</span></div>
     <h3 class="card-title ${v.postText ? 'x-deck-text clamp4' : v.desc ? 'clamp3' : 'clamp6 text'}">${escapeHtml(v.postText || v.title)}</h3>
     ${v.by ? `<span class="card-by">${escapeHtml(v.by)}</span>` : ''}
     ${v.postText ? '' : v.desc ? `<p class="card-desc clamp4">${escapeHtml(v.desc)}</p>` : v.title.length < 30 ? `<p class="card-desc"><button class="btn quiet" type="button" data-refetch style="padding:0;height:auto">説明がありません。ページ情報を取り直す</button></p>` : ''}
@@ -968,11 +967,14 @@ function resolveTagName(kind, raw) {
   if (!name) return '';
   return tagChoices(kind).names.find(n => tagKey(n) === tagKey(name)) || name;
 }
+// 名前の一文字目を大きく見せるために分ける(絵文字や濁点を割らない)。文字としては、つなげば元の名前のまま
+const firstLetter = name => (typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter('ja').segment(name)][0]?.segment : [...name][0]) || '';
+const capHtml = name => { const cap = firstLetter(name); return `<span class="cap">${escapeHtml(cap)}</span><span class="rest">${escapeHtml(name.slice(cap.length))}</span>`; };
 function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onType }) {
   let selected = '', expanded = false, hasRest = false, i = 0;
   const count = organizerConfig[kind].count;
   const chips = () => [...list.querySelectorAll('.tag:not([data-add])')];
-  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${escapeHtml(name)}</span>${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
+  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" aria-label="${escapeHtml(name)}${count(name) ? ` ${count(name)}件` : ''}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${capHtml(name)}</span>${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
   function setActive(el) {
     chips().forEach(c => c.classList.toggle('is-active', c === el));
     if (el) input.setAttribute('aria-activedescendant', el.id); else input.removeAttribute('aria-activedescendant');

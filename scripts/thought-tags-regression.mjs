@@ -20,7 +20,7 @@ async function scenario(name, engine, width) {
     });
     await page.reload({waitUntil:'domcontentloaded'});
 
-    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
     assert.equal(await page.locator('#ql-tag-picker').isHidden(),true,name+': optional tags initially collapsed');
     await page.locator('#ql-thought-input').fill('スライドを構造から考える');
 
@@ -49,7 +49,7 @@ async function scenario(name, engine, width) {
     assert.equal(await page.locator('#lib .ql-thought-item').count(),1,name+': list filter finds tagged note');
 
     // An untagged note remains available and should not be forced into a category.
-    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
     await page.locator('#ql-thought-input').fill('タグなしのメモ');
     await page.locator('#ql-save').click();
     notes=await readNotes();
@@ -80,7 +80,7 @@ async function scenario(name, engine, width) {
     // Reader acceptance: long body, all appends, disclosure, density, and safe focus return.
     if(width>=900) await page.locator('#searchInput').fill('');
     const longBody = '長文の読み返しを確認する。\n'+('思考の内容と背景を確認するための長い文章。\n'.repeat(180))+'末尾の確認';
-    await page.locator('#ql-add-thought').click();
+    await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
     await page.locator('#ql-thought-input').fill(longBody);
     await page.locator('#ql-save').click();
     await page.locator('[data-ql-list="thoughts"]').click();
