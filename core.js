@@ -152,7 +152,7 @@ function refreshLocalLibrary() {
   localBaseline=stored;
   return true;
 }
-function save(replaceFromSync=false) {
+function writeLibrary(replaceFromSync) {
   if(!replaceFromSync) refreshLocalLibrary();
   // Even when applying a remote snapshot, keep incomplete raw records before replacing storage.
   const previous=localStorage.getItem(STORAGE_KEY);
@@ -179,6 +179,30 @@ function save(replaceFromSync=false) {
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   localBaseline=librarySnapshot(payload);
+}
+// 書けなかったことを黙って流さない。失敗は save-guard.js が画面に出し、内容はメモリに残っているので書き直せる
+function save(replaceFromSync=false) {
+  try {
+    try { writeLibrary(replaceFromSync); }
+    catch(error) { if(!freeMetadataCache()) throw error; writeLibrary(replaceFromSync); }
+  } catch(error) {
+    notifySave('quicklinks-save-failed');
+    throw error;
+  }
+  notifySave('quicklinks-saved');
+}
+// 知らせに失敗しても、保存の成否には影響させない
+function notifySave(name) { try { window.dispatchEvent(new CustomEvent(name)); } catch(_) {} }
+// 容量が足りないときは、一覧にあるリンクのページ情報キャッシュだけを空ける(取り直せる。一覧にないURLは探す手がかりなので残す)
+function freeMetadataCache() {
+  try {
+    const known=new Set(state.items.map(x=>canonicalUrl(x.url)));
+    const all=Object.entries(pageMetadataCache), keep=all.filter(([url])=>!known.has(canonicalUrl(url)));
+    if(keep.length===all.length) return false;
+    localStorage.setItem(METADATA_CACHE_KEY,JSON.stringify(Object.fromEntries(keep)));
+    pageMetadataCache=Object.fromEntries(keep);
+    return true;
+  } catch(_) { return false; }
 }
 
 function load() {

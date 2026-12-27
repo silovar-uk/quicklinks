@@ -654,3 +654,16 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   #deckTrack .card-desc.clamp4{-webkit-line-clamp:3}
   #deckTrack h3.card-title:not(.x-deck-text){font-size:21px}
 }
+
+/* 保存できていないことを知らせる帯と、消えたリンクを探す画面 */
+#saveGuardBar{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top,0px));z-index:90;max-width:560px;margin:auto;padding:12px 14px;border:2px solid #b3202c;border-radius:12px;background:#fff;color:#1b1b1b;font-size:13px;line-height:1.6;box-shadow:0 8px 28px rgba(0,0,0,.2)}
+#saveGuardBar[hidden]{display:none}
+#saveGuardBar .m-row{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+#saveFind{width:min(560px,calc(100vw - 24px));max-height:82dvh;overflow:auto;padding:16px;border:0;border-radius:14px;color:#1b1b1b;background:#fff}
+#saveFind::backdrop{background:rgba(0,0,0,.35)}
+#saveFind h2{margin:0;font-size:17px}
+#saveFind p{margin:8px 0;font-size:13px;line-height:1.6}
+#saveFind .found{padding:10px 0;border-top:1px solid #ddd;font-size:13px;overflow-wrap:anywhere}
+#saveFind .found b{display:block;font-size:14px}
+#saveFind .found small{display:block;font-size:12px;color:#666}
+#saveFind .m-row{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}

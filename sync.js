@@ -1372,5 +1372,5 @@
   handleRecoveryHash();
 
   document.addEventListener('click',e=>{if(e.target.closest?.('[data-recovery-batch]'))showRecoveryBatch();});
-  window.QuickLinksSync = { showRecoveryBatch, syncNow, pairUrl, getMeta:publicMeta, disconnect, recordDeletion, exportRecovery:recoveryInbox, importRecovery(raw){addRecoveryFile(raw);restoreRecovery(recoveryGroups());} };
+  window.QuickLinksSync = { linkBackups:()=>[...(meta.base?.links||[]),...(meta.observed?.links||[]),...backups().flatMap(b=>b.data.links||[])], showRecoveryBatch, syncNow, pairUrl, getMeta:publicMeta, disconnect, recordDeletion, exportRecovery:recoveryInbox, importRecovery(raw){addRecoveryFile(raw);restoreRecovery(recoveryGroups());} };
 })();
