@@ -245,8 +245,10 @@ async function testRecoveryButton(name,browserType){
     assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/仮復帰 24件/);
     const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('quick-links-mobile-localstorage-v1')).items);
     assert.equal((await stored()).length,25);
-    await page.locator('#recoveryRestoreAll').click();
-    assert.equal((await stored()).length,25);
+    // 仮復帰した記録は「復元待ち」の引き出しへ移り、元の一覧には残らない。だから、もう一度の一括復帰は押せない
+    assert.equal(await page.locator('#recoveryRestoreAll').isDisabled(),true);
+    assert.match(await page.locator('#recoveryRestoreAll').innerText(),/0件/);
+    assert.equal(await page.locator('[data-recovery-row]').count(),0);
     await page.locator('#recoveryShowList').click();
     assert.match(await page.locator('#libTitle').innerText(),/復元待ち/);
     assert.match(await page.locator('#libCount').innerText(),/24件/);
@@ -256,12 +258,20 @@ async function testRecoveryButton(name,browserType){
     await page.locator('#recoveryManageButton').click();
     assert.match(await page.locator('#syncModalBody').innerText(),/仮復帰済み 24件/);
     const initial=(await stored()).find(x=>x.id==='qa-missing-0');
-    await page.locator('[data-recovery-url="0"]').fill('https://example.com/restored');
-    await page.locator('[data-recover-one="0"]').click();
+    // 仮復帰した1件は、引き出しの「復元詳細」(#recovery=…)から開いて直す
+    const hash=new URL(initial.url).hash;
+    assert.match(hash,/^#recovery=/);
+    const detail=await context.newPage();
+    detail.on('pageerror',e=>errors.push(String(e)));
+    await detail.goto(new URL(hash,BASE_URL).href,{waitUntil:'domcontentloaded'});
+    await detail.locator('[data-recovery-row]').waitFor();
+    assert.equal(await detail.locator('[data-recovery-row]').count(),1);
+    await detail.locator('[data-recovery-url="0"]').fill('https://example.com/restored');
+    await detail.locator('[data-recover-one="0"]').click();
     const final=await stored();
     assert.equal(final.length,25);
     assert.equal(final.find(x=>x.id===initial.id).url,'https://example.com/restored');
-    assert.match(await page.locator('#syncModalBody [role=status]').innerText(),/完全復帰 1件/);
+    assert.match(await detail.locator('#syncModalBody [role=status]').innerText(),/完全復帰 1件/);
     assert.deepEqual(errors,[]);
     console.log(name+' one-click recovery: PASS (24, repeat, drawer, reload, upgrade)');
   }finally{await context.close();await browser.close();}
