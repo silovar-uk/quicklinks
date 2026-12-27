@@ -194,7 +194,7 @@
 .ql-deck-read-body .ql-preview-body{font-size:15px;line-height:1.55;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
 .ql-thought-card .card-actions{flex-shrink:0}
 .ql-thought-card .ql-task-subtitle{flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;margin:0}
-.ql-density{font-size:11px;white-space:nowrap}
+.ql-density{font-size:12px;white-space:nowrap}
 .ql-reader{box-sizing:border-box;width:min(920px,calc(100% - 32px));height:min(92dvh,980px);max-height:none;max-width:none;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--sheet);color:var(--ink);overflow:hidden}
 .ql-reader[open]{display:flex;flex-direction:column}
 .ql-reader::backdrop{background:#0009}

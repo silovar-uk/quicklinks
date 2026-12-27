@@ -203,6 +203,7 @@ const checks = [
   }),
 
   // P3 離「引き出しが寄り添う」
+  // 2026-11-30:列の引き出しを押すと、それを選んだ状態の保存シートが開く。シートでもう一度押すまでは保存しない
   check('P3', '下のバーは「探す・貼る」', async b => {
     const { page, context } = await open(b, SE);
     assert.match(await page.locator('#searchOpen').innerText(), /探す・貼る/); await context.close();
@@ -217,7 +218,7 @@ const checks = [
       assert.ok(strip.bottom <= head.top + 1 && strip.bottom >= head.top - 12, `${name}: 引き出しの列(下端 ${Math.round(strip.bottom)})が入力欄(${Math.round(head.top)})から離れている`);
       assert.ok(strip.top >= 0, `${name}: 引き出しの列が見える範囲の上にはみ出す`);
       assert.equal(await page.locator('.hand-drawers [data-url-save-to]').first().getAttribute('data-url-save-to'), 'しごと', `${name}: 先頭が最近の引き出しではない`);
-      assert.equal(await page.locator('.hand-drawers [data-url-quick-save]').count(), 1, `${name}: 未分類がない`);
+      assert.equal(await page.locator('.hand-drawers [data-url-save-to="未分類"]').count(), 1, `${name}: 未分類がない`);
       assert.equal(await page.locator('.hand-drawers [data-url-detail-save]').count(), 1, `${name}: 詳しくがない`);
       const low = await page.locator('.hand-drawers button').evaluateAll(bs => bs.filter(x => x.getBoundingClientRect().height < 44).length);
       assert.equal(low, 0, `${name}: 高さ44px未満のボタンが ${low}個`);
@@ -225,14 +226,21 @@ const checks = [
       await context.close();
     });
   }),
-  check('P3', '引き出しを押すと、その引き出しに1件だけ入り、シートが閉じ、「◯◯」に入れたと知らせてカードが光る', async b => {
+  check('P3', '引き出しを押すと、それを選んだ保存シートが開く。札を押すと(連打しても)1件だけ入り、「◯◯」に入れたと知らせてカードが光る', async b => {
     const { page, context } = await open(b, SE);
-    const url = NEW_URL('drop');
+    const url = NEW_URL('drop'), saved = async () => (await stored(page)).items.filter(x => x.url === url);
     await openHand(page); await page.locator('#mSearchInput').fill(url);
-    await page.locator('.hand-drawers [data-url-save-to="しごと"]').dblclick();
-    await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
-    const saved = (await stored(page)).items.filter(x => x.url === url);
-    assert.equal(saved.length, 1, `保存された件数 ${saved.length}`); assert.equal(saved[0].projectName, 'しごと');
+    await page.locator('.hand-drawers [data-url-save-to="しごと"]').click();
+    await page.locator('#linkSheet[open]').waitFor();
+    assert.equal(await page.evaluate(() => document.querySelector('#searchSheet').open), false, '探すシートが閉じない');
+    assert.equal(await page.locator('#fUrl').inputValue(), url);
+    const tag = page.locator('#fTags .tag[data-name="しごと"]');
+    assert.equal(await tag.getAttribute('aria-selected'), 'true', '押した引き出しが選ばれていない');
+    assert.equal((await saved()).length, 0, '確かめる前に保存された');
+    await tag.dblclick();
+    await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
+    const items = await saved();
+    assert.equal(items.length, 1, `保存された件数 ${items.length}`); assert.equal(items[0].projectName, 'しごと');
     assert.match(await page.locator('#toast').innerText(), /「しごと」/, '知らせに引き出しの名前がない');
     assert.ok(await page.locator('#lib .item.flash').count() >= 1, '保存したカードが光らない'); await context.close();
   }),
@@ -243,17 +251,23 @@ const checks = [
     assert.match(await page.locator('#mResults [data-url-intent]').innerText(), /保存済み/);
     assert.equal(await page.locator('#mResults .hand-drawers').count(), 0, '保存済みなのに引き出しが並ぶ'); await context.close();
   }),
-  check('P3', '「未分類」はいったん保存、「詳しく」は保存シートへ(まだ保存しない)', async b => {
+  check('P3', '「未分類」は未分類を選んだ保存シート、「引き出しを選ぶ」は何も選ばない保存シートが開く(まだ保存しない)', async b => {
     const { page, context } = await open(b, SE);
+    const has = async url => (await stored(page)).items.find(x => x.url === url);
     await openHand(page); await page.locator('#mSearchInput').fill(NEW_URL('later'));
-    await page.locator('.hand-drawers [data-url-quick-save]').click();
-    await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
-    assert.equal((await stored(page)).items.find(x => x.url === NEW_URL('later'))?.projectName, '未分類');
+    await page.locator('.hand-drawers [data-url-save-to="未分類"]').click();
+    await page.locator('#linkSheet[open]').waitFor();
+    assert.equal(await page.locator('#fTags .tag[aria-selected="true"]').getAttribute('data-name'), '未分類');
+    assert.equal(await has(NEW_URL('later')), undefined, '確かめる前に保存された');
+    await page.locator('#fTags .tag[data-name="未分類"]').click();
+    await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
+    assert.equal((await has(NEW_URL('later')))?.projectName, '未分類');
     await openHand(page); await page.locator('#mSearchInput').fill(NEW_URL('detail'));
     await page.locator('.hand-drawers [data-url-detail-save]').click();
     await page.locator('#linkSheet[open]').waitFor();
     assert.equal(await page.locator('#fUrl').inputValue(), NEW_URL('detail'));
-    assert.equal((await stored(page)).items.some(x => x.url === NEW_URL('detail')), false, '詳しくを押しただけで保存された'); await context.close();
+    assert.equal(await page.locator('#fTags .tag[aria-selected="true"]').count(), 0, '選んでいないのに引き出しが決まっている');
+    assert.equal(await has(NEW_URL('detail')), undefined, '開いただけで保存された'); await context.close();
   }),
   check('P3', '引き出しを開いているときは、その引き出しが先頭に来る', async b => {
     const { page, context } = await open(b, SE);
@@ -261,20 +275,25 @@ const checks = [
     await openHand(page); await page.locator('#mSearchInput').fill(NEW_URL('current'));
     assert.equal(await page.locator('.hand-drawers [data-url-save-to]').first().getAttribute('data-url-save-to'), 'まなび'); await context.close();
   }),
-  check('P3', '動きを減らす設定でも、押せばすぐ保存できる', async b => {
+  check('P3', '動きを減らす設定でも、札を押せばすぐ保存できる', async b => {
     const { page, context } = await open(b, SE, { reducedMotion: 'reduce' });
     await openHand(page); await page.locator('#mSearchInput').fill(NEW_URL('calm'));
     await page.locator('.hand-drawers [data-url-save-to="ときめき"]').click();
-    await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 1000 });
+    await page.locator('#fTags .tag[data-name="ときめき"]').click();
+    await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 1000 });
     assert.equal((await stored(page)).items.find(x => x.url === NEW_URL('calm'))?.projectName, 'ときめき'); await context.close();
   }),
-  check('P3', 'PC:URLの保存カードはこれまでどおり(いったん保存/引き出しを選ぶ)', async b => {
+  check('P3', 'PC:URLの保存カードは「引き出しを選ぶ」だけ。押すと保存シートが開く(まだ保存しない)', async b => {
     const { page, context } = await open(b, PC);
     await page.locator('#searchInput').fill(NEW_URL('pc-intent'));
     await page.locator('#lib [data-url-intent]').waitFor();
-    assert.match(await page.locator('#lib [data-url-quick-save]').innerText(), /いったん保存/);
+    assert.equal(await page.locator('#lib .hand-drawers').count(), 0, 'PCにも引き出しの列が出ている');
+    assert.equal(await page.locator('#lib [data-url-intent] button').count(), 1);
     assert.match(await page.locator('#lib [data-url-detail-save]').innerText(), /引き出しを選ぶ/);
-    assert.equal(await page.locator('#lib .hand-drawers').count(), 0, 'PCにも引き出しの列が出ている'); await context.close();
+    await page.locator('#lib [data-url-detail-save]').click();
+    await page.locator('#linkSheet[open]').waitFor();
+    assert.equal(await page.locator('#fUrl').inputValue(), NEW_URL('pc-intent'));
+    assert.equal((await stored(page)).items.some(x => x.url === NEW_URL('pc-intent')), false, '開いただけで保存された'); await context.close();
   })
 ];
 
