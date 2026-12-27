@@ -100,7 +100,9 @@ jobs:
       - name: Run save guard regression QA
         env:
           LOCAL_URL: http://127.0.0.1:4173/
-        run: node scripts/save-guard-regression.mjs
+        run: |
+          node scripts/save-guard-regression.mjs
+          node scripts/storage-full-regression.mjs
 
       - name: Run thoughts-to-tasks acceptance QA
         env:
