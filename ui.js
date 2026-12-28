@@ -383,7 +383,7 @@ function openPastedUniversalUrl(e, mobile = false) {
   openUniversalUrl(intent.url, { name: intent.name, mobile });
 }
 
-function quickSaveUrl(rawUrl, projectName = '未分類', { direct = false } = {}) {
+function quickSaveUrl(rawUrl, projectName = '未分類', { direct = false, page = null } = {}) {
   const url = exactInputUrl(rawUrl);
   if (!url) return null;
   const dup = findDuplicate(url);
@@ -426,7 +426,7 @@ function quickSaveUrl(rawUrl, projectName = '未分類', { direct = false } = {}
   state.projects = normalizeProjects(state.projects, state.items);
   save();
   focusSavedItem(item.id);
-  void enrichSavedLink(item.id);
+  void enrichSavedLink(item.id, page);
   const later = isUncategorizedCategory(projectName);
   toast(later ? 'いったん未分類に保存しました' : born ? `新しい引き出し「${projectName}」に入れました` : `「${projectName}」に入れました`, { action: { label: later ? '引き出しを選ぶ' : '変える', fn: () => openRefile(item.id) }, ms: 5000 });
   return item;
@@ -439,8 +439,10 @@ function handIntentHtml(url, picked = '') {
   const names = [...new Set([...(picked ? [picked] : []), ...cur, ...drawerShortlist()])];
   const u = escapeHtml(url);
   const hint = picked ? `「${escapeHtml(picked)}」${isNewDrawer(picked) ? '(新しい引き出し)' : ''}を押すと保存・Enterで確認` : '引き出しを押すと保存・「 #名前」で指定';
+  peekPage(url);
   return `<div class="hand-intent" data-url-intent>
     <div class="hand-card"><b>このURLを保存</b><small>${escapeHtml(up.path ? `${up.host} › ${up.path}` : up.host)}</small><span>${hint}</span></div>
+    <div class="hand-sug" role="group" aria-label="おすすめの引き出し">${handSugHtml()}</div>
     <div class="hand-drawers" role="group" aria-label="入れる引き出し">${names.map(n => `<button type="button" class="${n === picked ? `is-picked${isNewDrawer(n) ? ' is-new' : ''}` : ''}" data-url-save-to="${escapeHtml(n)}" data-url="${u}"${n === picked && isNewDrawer(n) ? ` style="--c:${escapeHtml(getProjectColor(n).border)}"` : ''}>${dot(n)}${escapeHtml(n)}</button>`).join('')}<button type="button" data-url-save-to="未分類" data-url="${u}">未分類</button><button type="button" data-url-detail-save="${u}">引き出しを選ぶ</button></div>
   </div>`;
 }
@@ -453,6 +455,41 @@ function drawerIntentHtml({ url, name }) {
     <div class="url-intent-actions"><button class="btn primary" type="button" data-url-save-drawer="${escapeHtml(name)}" data-url="${escapeHtml(url)}">分類を確認</button></div>
   </div>`;
 }
+// 貼ったURLのタイトルを先に確かめて、入力欄の上の「おすすめ」に出す。同じ取得を保存のあとでも使い、2回は取りに行かない
+const Peek = { url: '', sug: [], done: false, page: null, promise: null, controller: null, timer: 0 };
+function peekPage(url) {
+  if (Peek.url === url) { refreshPeek(); return; }
+  dropPeek();
+  Object.assign(Peek, { url, sug: [], done: false, page: null, promise: null });
+  refreshPeek();
+  // 手で打っている途中のURLを、1文字ごとに取りに行かない
+  Peek.timer = setTimeout(() => {
+    Peek.controller = new AbortController();
+    const promise = Peek.promise = fetchPageMetadata(url, { signal: Peek.controller.signal }).catch(() => null);
+    promise.then(r => {
+      if (Peek.promise !== promise) return;
+      Peek.done = true; Peek.page = r?.ok ? r.data : null;
+      refreshPeek();
+      const box = $('mResults').querySelector('.hand-intent:not([data-busy]) .hand-sug');
+      if (box && $('searchSheet').open) box.innerHTML = handSugHtml();
+    });
+  }, 350);
+}
+function refreshPeek() { Peek.sug = keepSuggestions(Peek.sug, suggestDrawers({ url: Peek.url, title: Peek.page?.title, description: Peek.page?.description })); }
+function dropPeek() { clearTimeout(Peek.timer); Peek.controller?.abort(); Object.assign(Peek, { url: '', promise: null, controller: null }); }
+// 保存のあとの取得へ引き継ぐ(引き継いだら、シートを閉じても止めない)
+function takePeek(url) {
+  const pending = Peek.url === url ? Peek.promise : null;
+  if (pending) Peek.controller = null;
+  dropPeek();
+  return pending;
+}
+function handSugHtml() {
+  return `<span class="sug-label">おすすめ</span>` + (Peek.sug.map(s => `<button type="button" data-url-save-to="${escapeHtml(s.name)}" data-url="${escapeHtml(Peek.url)}">${dot(s.name)}<span>${escapeHtml(s.name)}</span><small>${escapeHtml(s.why)}</small></button>`).join('') ||
+    `<span class="sug-empty">${Peek.done ? 'タイトルや説明に合う引き出しはありません' : 'ページのタイトルを確かめています…'}</span>`);
+}
+$('searchSheet').addEventListener('close', () => { if (Peek.url) dropPeek(); });
+
 // カードを押した引き出しへ吸い込ませる(0.28秒)。押した引き出しは小さく弾む。動きを減らす設定では動かさない
 async function flyInto(card, target) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -470,13 +507,14 @@ async function flyInto(card, target) {
 // 引き出しを押したら、カードをその引き出しへ吸い込ませてから保存する
 // (確かめてから入れたいときは「引き出しを選ぶ」。間違えても、知らせの「変える」で掛け替えられる)
 async function dropIntoDrawer(btn) {
-  const strip = btn.closest('.hand-drawers'), { url, urlSaveTo: name } = btn.dataset;
+  const strip = btn.closest('.hand-intent'), { url, urlSaveTo: name } = btn.dataset;
   if (strip.dataset.busy) return; // 二度押しで二重に入れない
   strip.dataset.busy = '1';
   globalThis.SaveGuard?.begin(url, name);
-  await flyInto(strip.previousElementSibling, btn);
+  await flyInto(strip.querySelector('.hand-card'), btn);
+  const page = takePeek(url); // 閉じると取得を止めるので、その前に引き継ぐ
   closeSheet($('searchSheet'));
-  quickSaveUrl(url, name);
+  quickSaveUrl(url, name, { page });
 }
 
 /* ============ 検索結果の一括分類変更（リンクのみ） ============ */
@@ -1088,7 +1126,8 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
       tiers.flatMap(([ns, tier]) => ns.map(n => chip(n, tier))).join('');
     filter();
   }
-  function pick(raw) {
+  // from:「おすすめ」の札から選んだとき、その札(飛び込む先にする)
+  function pick(raw, from = null) {
     const name = resolveTagName(kind, raw);
     if (!name) return;
     const created = !tagChoices(kind).names.includes(name);
@@ -1097,7 +1136,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
     input.value = '';
     // 押したらすぐ入れる場面(スマホの新規)では並べ直さない。押した札をその場に残して、飛び込む先にする(新しい名前は「＋」の次に生まれる)
     if (keep?.()) {
-      let el = list.querySelector(`.tag[data-name="${CSS.escape(name)}"]:not([data-new])`);
+      let el = from || list.querySelector(`.tag[data-name="${CSS.escape(name)}"]:not([data-new])`);
       if (!el) { list.querySelector('[data-add]').insertAdjacentHTML('afterend', chip(name, 'pin')); el = list.querySelector('[data-add]').nextElementSibling; el.classList.add('is-born'); }
       onPick(name, { created, el });
       return;
@@ -1197,9 +1236,34 @@ const linkPick = makeTagPick({
     if (pressToSave()) { fileInto(name, el); return; }
     F.cat = name;
     updateSaveButton();
+    renderLinkSuggestions();
     if (!hand() && $('linkSheet').open) $('fSave').focus();
   },
   onType: () => updateSaveButton()
+});
+/* ============ 引き出しのおすすめ ============ */
+// 段の場所は先に空けておき、下の札を動かさない。何も合わなければ、その旨を同じ高さで出す
+const sugTile = (s, on = false) => `<button type="button" class="tag" data-sug="${escapeHtml(s.name)}" aria-pressed="${String(on)}" style="${tileStyle(s.name)}">${dot(s.name)}<span class="nm">${escapeHtml(s.name)}</span><span class="why">${escapeHtml(s.why)}</span></button>`;
+function sugHtml(list, { empty = '', selected = '' } = {}) {
+  return `<span class="sug-label">おすすめ</span><div class="sug-row">${list.map(s => sugTile(s, s.name === selected)).join('') || `<span class="sug-empty">${empty}</span>`}</div>`;
+}
+function renderLinkSuggestions() {
+  const url = $('fUrl').value.trim(), ok = /^https?:\/\//.test(url), box = $('fSug');
+  const saved = F.id ? find('link', F.id) : null;
+  if (F.sugUrl !== url) { F.sugUrl = url; F.sug = []; }
+  F.sug = ok ? keepSuggestions(F.sug, suggestDrawers({
+    url, title: $('fTitle').value || F.bm?.title || '', description: $('fDescription').value || F.bm?.description || '',
+    excludeId: F.id, exclude: saved?.projectName || ''
+  })) : [];
+  box.hidden = !tagChoices('links').names.some(isSuggestableDrawer) || (F.mode === 'edit' && !F.sug.length);
+  const waiting = F.mode === 'add' && !F.bm && F.sugDone !== url;
+  const html = sugHtml(F.sug, { selected: F.cat, empty: !ok ? 'URLを貼ると、合いそうな引き出しが出ます' : waiting ? 'ページのタイトルを確かめています…' : 'タイトルや説明に合う引き出しはありません' });
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+}
+$('fSug').addEventListener('click', e => {
+  const el = e.target.closest('[data-sug]');
+  if (!el || (pressToSave() && !/^https?:\/\//.test($('fUrl').value.trim()) && !askForUrl())) return;
+  linkPick.pick(el.dataset.sug, el);
 });
 function catToSave() { return linkPick.pending() || F.cat; }
 function saveLabel() {
@@ -1223,7 +1287,7 @@ async function fileInto(name, tile) {
   F.cat = name;
   globalThis.SaveGuard?.begin($('fUrl').value.trim(), name);
   const n = tile?.querySelector('.n');
-  if (!xPostIdentity($('fUrl').value.trim())) {
+  if (!tile?.closest('.sug') && !xPostIdentity($('fUrl').value.trim())) {
     if (n) n.textContent = Number(n.textContent) + 1; else tile?.insertAdjacentHTML('beforeend', '<span class="n">1</span>');
   }
   if (tile) await flyInto($('fPage'), tile);
@@ -1269,6 +1333,7 @@ function renderSaveTargetCard() {
   $('linkSheet').classList.toggle('no-url', !ok);
   $('fPage').classList.toggle('is-add', F.mode === 'add');
   $('fUrlEdit').hidden = !$('fUrlField').hidden;
+  if (!F.filing) renderLinkSuggestions(); // 飛び込んでいるあいだは、押した札を差し替えない
   if (!ok) return;
   const rawTitle = $('fTitle').value.trim() || (F.bm && F.bm.title) || hostOf(url) || url;
   const preview = view({url,title:rawTitle,description:$('fDescription').value,descriptionSource:F.descriptionSource,xAccount:F.xAccount});
@@ -1318,9 +1383,12 @@ async function startFetch(force = false) {
   const task = {url, controller:F.controller, promise:fetchPageMetadata(url, {signal:F.controller.signal,force}).catch(() => null)};
   F.pendingFetch = task;
   const r = await task.promise;
+  if (!r && seq === F.seq && !task.controller.signal.aborted) { F.sugDone = url; renderLinkSuggestions(); }
   if (!r || seq !== F.seq || !$('linkSheet').open || $('fUrl').value.trim() !== url) return r;
 
+  F.sugDone = url;
   if (!r.ok) {
+    if (!F.filing) renderLinkSuggestions();
     if (r.reason === 'login') { if (!$('fTitle').value) $('fTitle').value = hostOf(url); setStatus('warn', `<span class="grow">${fetchFailureText('login')}</span>`); return; }
     // 枠切れでも無料枠不要な経路の再試行は可能。明示的な再試行操作は残す。
     setStatus('warn', `<span class="grow">${fetchFailureText(r.reason)}</span><button class="btn" type="button" id="fRetry">再取得</button>`);
@@ -1450,7 +1518,7 @@ function handleBookmarklet(bm) {
   showDiff({ heading: 'このページの内容で更新', cur: { title: dup.title, description: dup.description || '' }, got: F.got, titleDefault: looksPlaceholder(dup.title, dup.url) });
 }
 function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCat = null } = {}) {
-  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '', saving:null, refetching:null, refetchDiff:null, got:null, autoTitle:'', filing:false });
+  Object.assign(F, { mode, id, bm, seq: F.seq + 1, lastUrl: '', saving:null, refetching:null, refetchDiff:null, got:null, autoTitle:'', filing:false, sug:[], sugUrl:'', sugDone:'' });
   abortFetchController();
   const it = id ? find('link', id) : null;
   F.video=normalizeVideo(it?.video,it?.url);
@@ -1517,7 +1585,7 @@ async function enrichSavedLink(id, pending = null, autoTitle = '') {
 
   latest.updatedAt = new Date().toISOString();
   save();
-  render();
+  keepPlace(render); // あとから届いたタイトル・説明で新しいカードが伸びても、見ていたカードを押し下げない
   if (isVerifiedXPostDescription(r.data)) toast('投稿のタイトルと本文を取得しました');
 }
 
@@ -1686,6 +1754,7 @@ async function copyPrompt(id, btn) {
 // 札を押すと、編集の画面を開かずに引き出しを選び直せる。選んだらすぐ掛け替えて閉じ、元に戻すを出す
 const R = { id: null };
 const refilePick = makeTagPick({ input: $('rCat'), list: $('rTags'), all: $('rCatAll'), kind: 'links', words: () => ({ title: '新しい引き出し', make: 'を作って掛け替える', use: 'へ掛け替える' }), onPick: (name, { created }) => refile(R.id, name, { created }) });
+$('rSug').addEventListener('click', e => { const el = e.target.closest('[data-sug]'); if (el) refilePick.pick(el.dataset.sug); });
 function openRefile(id) {
   const item = find('link', id);
   if (!item) return;
@@ -1693,6 +1762,9 @@ function openRefile(id) {
   $('refileWhat').textContent = view(item).title;
   $('rCat').value = '';
   refilePick.build(item.projectName || '未分類');
+  const sug = suggestDrawers({ url: item.url, title: item.title, description: item.description, excludeId: id, exclude: item.projectName || '未分類' }).slice(0, 3);
+  $('rSug').hidden = !sug.length;
+  $('rSug').innerHTML = sug.length ? sugHtml(sug) : '';
   closeSheet($('detailSheet'));
   showSheet($('refileSheet'));
 }
@@ -2088,7 +2160,7 @@ $('searchOpen').addEventListener('click', () => { showSheet($('searchSheet')); c
 $('mSearchInput').addEventListener('input', renderMobileResults);
 $('mSearchInput').addEventListener('paste', e => openPastedUniversalUrl(e, true));
 // 引き出しを押してもキーボードを下げない(吸い込みの動きの途中で画面が動かないように)
-$('mResults').addEventListener('mousedown', e => { if (e.target.closest('.hand-drawers button')) e.preventDefault(); });
+$('mResults').addEventListener('mousedown', e => { if (e.target.closest('.hand-drawers button, .hand-sug button')) e.preventDefault(); });
 $('mSearchInput').addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || e.key !== 'Enter') return;
   const intent = universalUrlIntent(e.target.value);

@@ -1888,6 +1888,92 @@ function candidateKey(name) {
   return String(name || '').normalize('NFKC').toLowerCase().replace(/[\s　・･._\-_/\\]+/g, '').trim();
 }
 
+/* ============ 引き出しのおすすめ(題名・説明に名前が含まれる引き出しと、同じサイトをいつも入れている引き出し) ============ */
+const NAME_SEP = '\\s・･._\\-/／\\\\&,、|｜()（）「」';
+const VAGUE_NAME_PARTS = new Set(['その他', 'ソノ他', 'ソノホカ', 'ホカ', 'ナド', 'etc', 'misc', 'other', 'others'].map(fold));
+const isLatinChar = ch => /[a-z0-9]/.test(ch || '');
+// 名前(または区切った一部)が文中に出てくるか。区切りの有無は問わないが、語の途中の一致は拾わない(AIとmail、本と日本)
+function nameMatcher(part) {
+  const chars = [...fold(part).replace(new RegExp(`^[${NAME_SEP}]+|[${NAME_SEP}]+$`, 'gu'), '')];
+  if (!chars.length) return null;
+  const body = chars.filter(ch => !new RegExp(`[${NAME_SEP}]`, 'u').test(ch));
+  if (body.length === 1 && !/\p{Script=Han}/u.test(body[0])) return null; // かな・英数の1文字は手がかりにならない
+  let source = '', prev = '', gap = false;
+  for (const ch of chars) {
+    if (new RegExp(`[${NAME_SEP}]`, 'u').test(ch)) { gap = true; continue; }
+    if (prev && (gap || !(isLatinChar(prev) && isLatinChar(ch)))) source += `[${NAME_SEP}]*`;
+    source += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    prev = ch; gap = false;
+  }
+  const single = body.length === 1;
+  const before = single ? '(?<![\\p{Script=Han}々0-9])' : isLatinChar(body[0]) ? '(?<![a-z0-9])' : '';
+  const after = single ? '(?![\\p{Script=Han}々0-9])' : isLatinChar(body.at(-1)) ? '(?![a-z0-9])' : '';
+  return { re: new RegExp(before + source + after, 'u'), size: body.length };
+}
+const nameMatcherCache = new Map();
+function nameMatchers(name) {
+  if (nameMatcherCache.has(name)) return nameMatcherCache.get(name);
+  const whole = nameMatcher(name), list = whole ? [{ ...whole, whole: true }] : [];
+  const parts = String(name).split(new RegExp(`[${NAME_SEP}]+`, 'u')).filter(Boolean);
+  if (parts.length > 1) parts.forEach(part => {
+    if (VAGUE_NAME_PARTS.has(fold(part)) || /^[ぁ-ゖー]{1,2}$/.test(part)) return;
+    const m = nameMatcher(part);
+    if (m) list.push({ ...m, whole: false });
+  });
+  if (VAGUE_NAME_PARTS.has(fold(name))) list.length = 0;
+  nameMatcherCache.set(name, list);
+  return list;
+}
+// 同じサイトか。Xとnoteは書き手ごとに中身が違うので、まず書き手で見て、なければサイト全体で見る
+function siteKeys(url) {
+  const host = hostOf(url);
+  if (!host) return [];
+  let first = '';
+  try { first = new URL(url).pathname.split('/')[1]?.toLowerCase() || ''; } catch { /* 読めないURL */ }
+  const site = host === 'twitter.com' ? 'x.com' : host;
+  const owner = ['x.com', 'note.com'].includes(site) && first && !['i', 'n', 'home', 'search', 'hashtag'].includes(first) ? `${site}/${first}` : '';
+  return owner ? [owner, site] : [site];
+}
+// 同じサイトを2件以上、しかも半分以上そこへ入れているときだけ、その引き出しを返す(ばらばらなサイトでは推さない)
+function usualDrawer(url, excludeId = null) {
+  for (const key of siteKeys(url)) {
+    const tally = new Map();
+    let total = 0;
+    for (const item of state.items) {
+      const name = item.projectName || '未分類';
+      if (item.archived || item.id === excludeId || !isSuggestableDrawer(name) || !siteKeys(item.url).includes(key)) continue;
+      tally.set(name, (tally.get(name) || 0) + 1); total++;
+    }
+    const [top] = [...tally].sort((a, b) => b[1] - a[1]);
+    if (top && top[1] >= 2 && top[1] * 2 >= total) return top[0];
+  }
+  return '';
+}
+function isSuggestableDrawer(name) {
+  return !!String(name || '').trim() && name !== '未分類' && !String(name).startsWith('復元待ち');
+}
+// 返すのは強い順。題名 > 説明、名前まるごと > 一部。同じサイトの実績は、その間に入り、重なれば足し合わせる
+function suggestDrawers({ url = '', title = '', description = '', excludeId = null, exclude = '' } = {}) {
+  const inTitle = fold(title), inDescription = fold(description);
+  const usual = usualDrawer(url, excludeId);
+  const names = [...new Set([...organizerConfig.links.names(), ...state.items.filter(i => !i.archived).map(i => i.projectName)])];
+  return names.filter(name => isSuggestableDrawer(name) && name !== exclude).map(name => {
+    let score = 0, why = '', size = 0;
+    for (const m of nameMatchers(name)) {
+      const t = m.re.test(inTitle), d = !t && m.re.test(inDescription);
+      const s = t ? (m.whole ? 100 : 70) : d ? (m.whole ? 45 : 30) : 0;
+      if (s > score || (s && s === score && m.size > size)) { score = s; size = m.size; why = t ? 'タイトルに一致' : '説明に一致'; }
+    }
+    if (name === usual) { score += 35; why ||= '同じサイト'; }
+    return { name, why, score, size };
+  }).filter(x => x.score).sort((a, b) => b.score - a.score || b.size - a.size || a.name.localeCompare(b.name, 'ja'));
+}
+// 出ている札は動かさない(押そうとした札が入れ替わらないように)。空いたところへ、あとから分かったものを足す
+function keepSuggestions(shown, next, limit = 3) {
+  const kept = shown.map(s => next.find(n => n.name === s.name)).filter(Boolean);
+  return [...kept, ...next.filter(n => !kept.includes(n))].slice(0, limit);
+}
+
 function similarPairs(kind) {
   const names = organizerConfig[kind].names();
   const groups = new Map();

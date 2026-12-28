@@ -107,6 +107,7 @@ jobs:
           node scripts/storage-full-regression.mjs
           node scripts/lighter-regression.mjs
           node scripts/library-store-regression.mjs
+          node scripts/suggest-qa.mjs
 
       - name: Run thoughts-to-tasks acceptance QA
         env:
