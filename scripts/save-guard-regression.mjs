@@ -47,6 +47,15 @@ try {
     assert.equal(await page.evaluate(k => localStorage.getItem(k), JOURNAL), null);
     assert.equal(await page.evaluate(([k, u]) => (LibraryStore.read()||{items:[]}).items.find(x => x.url === u).projectName, [KEY, url]), 'しごと');
     await context.close(); console.log('PASS 押した直後に閉じる'); }
+  { // 起動の途中で保存を始めても、その保存を「終わっていない」と誤って知らせない
+    const { context, page } = await open();
+    await page.route('**/slow.png', r => setTimeout(() => r.abort().catch(() => {}), 1500));
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { const i = new Image(); i.src = '/slow.png'; document.body.append(i); }));
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.QLThoughts && globalThis.SaveGuard);
+    await page.evaluate(() => SaveGuard.begin('https://qa-guard.test/inflight', 'しごと'));
+    await page.waitForFunction(() => document.readyState === 'complete'); await page.waitForTimeout(700);
+    assert.equal(await page.locator('#saveGuardBar:visible').count(), 0, '保存中のリンクを、終わっていないと知らせた');
+    await context.close(); console.log('PASS 起動の途中の保存'); }
   { // Xの本文を待つあいだに閉じる
     const { context, page } = await open(), url = 'https://x.com/sample/status/1234567890';
     await strip(page, url); await page.waitForTimeout(700); assert.equal(await has(page, url), 0);
