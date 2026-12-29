@@ -50,6 +50,8 @@ async function seed(page) {
   }, { key: STORAGE_KEY, value: fixture() });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#deckTrack .card, .card-end').first().waitFor({ state: 'attached' });
+  // 「思ったこと」のボタンは thoughts.js が最後に出す。準備が終わるのを待ってから位置を測る
+  await page.waitForFunction(() => window.QLThoughts && !document.querySelector('#ql-thought-fab').hidden);
 }
 
 async function snapshotMobile(page) {
