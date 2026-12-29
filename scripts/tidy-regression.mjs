@@ -28,6 +28,8 @@ try {
     const data = () => page.evaluate(() => JSON.parse(JSON.stringify({ projects: state.projects, colors: state.projectColors, cats: state.promptCategories, of: Object.fromEntries(state.items.map(i => [i.id, i.projectName])) })));
     const shot = async name => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/tidy-${device}-${name}.png` }); };
     const pick = name => page.locator(`[data-tidy-pick="${name}"]`).check();
+    // 赤い地のボタンは白い文字
+    const white = async sel => assert.deepEqual(await page.locator(sel).evaluate(b => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color]), ['rgb(180, 35, 44)', 'rgb(255, 255, 255)'], sel);
     const before = await data();
 
     if (device === 'mobile') { await page.locator('#chips [data-drawer="…"]').click(); await page.locator('[data-org-open]').click(); await page.locator('#catMenu [data-tidy-open]').click(); }
@@ -61,9 +63,11 @@ try {
     assert.ok(await page.evaluate(() => { const b = document.querySelector('[data-tidy-merge]'), r = b.getBoundingClientRect(); return [0.1, 0.5, 0.95].every(x => b.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2))); }), 'まとめるボタンに何も重ならない');
     await shot('picked');
     await page.locator('[data-tidy-merge]').click();
-    await page.locator('[name="tidyTo"][value="new"]').check();
+    await page.locator('[name="tidyTo"][value="other"]').check();
     assert.ok(await page.locator('#tidyGo').isDisabled(), '名前が空なら押せない');
-    await page.locator('#tidyNew').fill('くらし');
+    await page.locator('#tidyOther input').fill('くらし');
+    await page.locator('#tidyOther .is-new').click();
+    await white('#tidyGo');
     await shot('sheet');
     await page.locator('#tidyGo').click();
     d = await data();
@@ -76,7 +80,14 @@ try {
     // 1つを既存の引き出しへ。読み直しても残る
     await pick('レシピ');
     await page.locator('[data-tidy-merge]').click();
-    await page.locator('#tidyOther').selectOption('読みもの');
+    await shot('find');
+    await page.locator('#tidyOther input').fill('げーむ');
+    assert.deepEqual(await page.locator('#tidyOther [data-finder-name]').evaluateAll(b => b.map(x => x.dataset.finderName)), ['ゲーム'], 'ひらがなでもカタカナの名前が見つかる');
+    await page.locator('#tidyOther input').fill('読み');
+    await shot('found');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#tidyOther .finder-chosen b').innerText(), '読みもの');
+    await white('#tidyGo');
     await page.locator('#tidyGo').click();
     await page.waitForTimeout(600);
     await page.reload();
@@ -84,6 +95,16 @@ try {
     d = await data();
     assert.equal(Object.values(d.of).filter(x => x === '読みもの').length, 6);
     assert.ok(!d.projects.includes('レシピ'));
+
+    // 検索結果の一括移動も、同じ欄で探して選ぶ
+    await page.evaluate(() => { U.query = 'マーケ'; openBulkSearch(false); });
+    await page.locator('#bulkTarget input').fill('開');
+    await shot('bulk');
+    await page.locator('#bulkTarget [data-finder-name="開発"]').click();
+    await white('[data-bulk-apply]');
+    await page.locator('[data-bulk-apply]').click();
+    assert.equal(Object.values((await data()).of).filter(x => x === '開発').length, 8);
+    await page.evaluate(() => { U.query = ''; render(); });
 
     // プロンプト側
     await page.locator(device === 'mobile' ? '#manageButton' : '[data-rail="manage"]').click();

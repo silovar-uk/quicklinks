@@ -517,6 +517,47 @@ async function dropIntoDrawer(btn) {
   quickSaveUrl(url, name, { page });
 }
 
+/* ============ 名前を探して1つ選ぶ欄(まとめる先・移動先で共通) ============ */
+// 件数の多い順に並べ、打つと絞り込む。選ぶと1行にたたみ、「変える」で選び直せる。newable なら、無い名前はその場で作れる
+function makeFinder(root, { kind, names, counts, selected = '', newable = false, label, onChange }) {
+  let value = '';
+  const list = names.slice().sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b, 'ja'));
+  root.classList.add('finder');
+  root.innerHTML = `<div class="finder-find"><input class="inp" type="text" data-finder-input enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" aria-label="${escapeHtml(label)}を名前で探す" placeholder="${newable ? '名前で探す・新しく作る' : '名前で探す'}"><div class="finder-list" role="group" aria-label="${escapeHtml(label)}"></div></div><div class="finder-chosen" hidden></div>`;
+  const input = root.querySelector('input'), box = root.querySelector('.finder-list'), chosen = root.querySelector('.finder-chosen'), find = root.querySelector('.finder-find');
+  const row = (n, isNew) => `<button type="button" data-finder-name="${escapeHtml(n)}"${isNew ? ' class="is-new"' : ''}>${isNew ? '' : kind === 'links' ? dot(n) : ''}<span class="nm">${isNew ? `＋「${escapeHtml(n)}」を新しく作る` : escapeHtml(n)}</span>${isNew ? '' : `<span class="n">${counts.get(n) || 0}件</span>`}</button>`;
+  function draw() {
+    const raw = normalizeSpaces(input.value).slice(0, 40), key = tagKey(raw);
+    const rank = n => { const k = tagKey(n); return k === key ? 0 : k.startsWith(key) ? 1 : 2; };
+    const hits = key ? list.filter(n => tagKey(n).includes(key)).sort((a, b) => rank(a) - rank(b)) : list;
+    const make = newable && key && resolveTagName(kind, raw) === raw && !tagChoices(kind).names.includes(raw);
+    box.innerHTML = hits.map(n => row(n)).join('') + (make ? row(raw, true) : '') || '<p>見つかりませんでした</p>';
+    box.scrollTop = 0;
+  }
+  function set(name) {
+    value = name;
+    find.hidden = !!name;
+    chosen.hidden = !name;
+    chosen.innerHTML = name ? `${kind === 'links' ? dot(name) : ''}<b>${escapeHtml(name)}</b>${names.includes(name) ? '' : '<small>新しく作る</small>'}<button class="btn" type="button" data-finder-change>変える</button>` : '';
+    onChange?.(name);
+  }
+  input.addEventListener('input', draw);
+  input.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; // 変換を確定するEnterでは決めない
+    e.preventDefault();
+    const first = input.value.trim() && box.querySelector('[data-finder-name]');
+    if (first) { input.blur(); set(first.dataset.finderName); chosen.querySelector('button').focus({ preventScroll: true }); }
+  });
+  root.addEventListener('click', e => {
+    const hit = e.target.closest('[data-finder-name]');
+    if (hit) { input.blur(); set(hit.dataset.finderName); chosen.querySelector('button').focus({ preventScroll: true }); return; }
+    if (e.target.closest('[data-finder-change]')) { input.value = ''; draw(); set(''); input.focus({ preventScroll: true }); }
+  });
+  draw();
+  if (selected) set(selected);
+  return { value: () => value, input };
+}
+
 /* ============ 検索結果の一括分類変更（リンクのみ） ============ */
 function bulkEligible(item) {
   return item && !item.archived && sourceOf(item.url).src !== '復元待ち' && (item.projectName || '') !== '復元待ち';
@@ -539,25 +580,22 @@ function openBulkSearch(mobile) {
   d.className = 'bottom';
   d.setAttribute('aria-labelledby','bulkSearchTitle');
   const names = tagChoices('links').names;
-  d.innerHTML = '<div class="sheet-head"><h2 id="bulkSearchTitle" tabindex="-1" autofocus>検索結果を一括変更</h2><button class="x" type="button" data-close>閉じる</button></div>'
+  d.innerHTML = '<div class="sheet-head"><h2 id="bulkSearchTitle" tabindex="-1" autofocus>検索結果を一括変更</h2><button class="x" type="button" data-close aria-label="閉じる">'+ICON.close+'</button></div>'
     + '<div class="sheet-body"><div>「'+escapeHtml(q)+'」に一致するリンク '+links.length+'件。移動するリンクを選択してください。</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" data-bulk-all>全選択</button><button type="button" class="btn" data-bulk-none>全解除</button><span data-bulk-count aria-live="polite"></span></div>'
     + '<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">'
     + links.map(item=>'<label style="display:flex;gap:10px;align-items:center;padding:11px;border-bottom:1px solid var(--line);cursor:pointer"><input type="checkbox" data-bulk-id="'+escapeHtml(item.id)+'" checked style="flex:none;width:20px;height:20px;accent-color:var(--accent)"><span style="min-width:0;overflow-wrap:anywhere"><strong>'+escapeHtml(view(item).title)+'</strong><span style="display:block;font-size:12px;opacity:.7">'+escapeHtml(item.projectName||'未分類')+' · '+escapeHtml(hostOf(item.url))+'</span></span></label>').join('')
-    + '</div></div><div style="padding:12px 16px 0;border-top:1px solid var(--line);display:grid;gap:8px"><label for="bulkTarget">移動先の引き出し</label><select id="bulkTarget" class="inp"><option value="">選択してください</option>'
-    + names.map((name,i)=>'<option value="'+(i+1)+'">'+escapeHtml(name)+'</option>').join('')
-    + '<option value="new">＋ 新しい引き出し</option></select><input id="bulkNewName" class="inp" type="text" maxlength="40" placeholder="新しい引き出し名" aria-label="新しい引き出し名" hidden><div data-bulk-status role="status" style="font-size:12px"></div></div>'
+    + '</div></div><div style="padding:12px 16px 0;border-top:1px solid var(--line);display:grid;gap:8px"><b style="font-size:13px">移動先の引き出し</b><div id="bulkTarget"></div><div data-bulk-status role="status" style="font-size:12px"></div></div>'
     + '<div class="sheet-foot"><button class="btn" type="button" data-close>キャンセル</button><button class="btn primary" type="button" data-bulk-apply>移動する</button></div>';
   document.body.append(d);
   const boxes = [...d.querySelectorAll('[data-bulk-id]')];
   const from = new Map(links.map(x=>[x.id,x.projectName||'未分類']));
-  const select = d.querySelector('#bulkTarget'), newName = d.querySelector('#bulkNewName');
   const apply = d.querySelector('[data-bulk-apply]'), status = d.querySelector('[data-bulk-status]');
   const chosen = () => boxes.filter(b=>b.checked).map(b=>b.dataset.bulkId);
-  const target = () => select.value==='new' ? resolveTagName('links',newName.value) : names[Number(select.value)-1] || '';
+  let to = '';
+  const target = () => to;
   function update() {
     const ids = chosen(), name = target();
-    newName.hidden = select.value !== 'new';
     const n = name ? ids.filter(id=>from.get(id)!==name).length : 0;
     d.querySelector('[data-bulk-count]').textContent = ids.length+' / '+boxes.length+'件選択';
     apply.disabled = !name || !n;
@@ -567,7 +605,7 @@ function openBulkSearch(mobile) {
   d.querySelector('[data-bulk-all]').onclick = ()=>{boxes.forEach(b=>b.checked=true);update();};
   d.querySelector('[data-bulk-none]').onclick = ()=>{boxes.forEach(b=>b.checked=false);update();};
   d.addEventListener('change',update);
-  newName.addEventListener('input',update);
+  makeFinder(d.querySelector('#bulkTarget'), { kind: 'links', names, counts: new Map(names.map(n => [n, organizerConfig.links.count(n)])), newable: true, label: '移動先の引き出し', onChange: name => { to = name; update(); } });
   apply.onclick = () => {
     const ids = chosen(), name = target();
     if (!name || !ids.length) return;
@@ -785,16 +823,16 @@ function tidyPeeks(kind) {
   else state.promptMemos.forEach(p => put(p.categoryName || '未分類', p.title, timeValue(p.updatedAt)));
   return m;
 }
-function tidyData() {
-  const c = organizerConfig[TIDY.kind];
+function tidyData(kind = TIDY.kind) {
+  const c = organizerConfig[kind];
   const names = c.names(), counts = new Map(names.map(n => [n, 0]));
-  (TIDY.kind === 'links' ? state.items.filter(i => !i.archived).map(i => i.projectName) : state.promptMemos.map(p => p.categoryName))
+  (kind === 'links' ? state.items.filter(i => !i.archived).map(i => i.projectName) : state.promptMemos.map(p => p.categoryName))
     .forEach(n => counts.set(n || '未分類', (counts.get(n || '未分類') || 0) + 1));
   const byName = (a, b) => a.localeCompare(b, 'ja');
   const empty = names.filter(n => n !== '未分類' && !counts.get(n)).sort(byName);
   const rows = names.filter(n => counts.get(n) && tidyMovable(n)).sort((a, b) =>
     (TIDY.sort === 'few' ? counts.get(a) - counts.get(b) : TIDY.sort === 'many' ? counts.get(b) - counts.get(a) : 0) || byName(a, b));
-  const similar = similarPairs(TIDY.kind).map(g => g.filter(n => counts.get(n) && tidyMovable(n))).filter(g => g.length > 1);
+  const similar = similarPairs(kind).map(g => g.filter(n => counts.get(n) && tidyMovable(n))).filter(g => g.length > 1);
   return { c, names, counts, empty, rows, similar };
 }
 function renderTidy() {
@@ -846,44 +884,41 @@ function tidyUndo(done) {
   render();
   toast('元に戻しました');
 }
-// 残す名前を選ぶ。選んだものの中から・ほかの既存の名前・新しい名前の3通り
-function openTidyMerge(picked) {
-  const kind = TIDY.kind, { c, names, counts } = tidyData();
+// 残す名前を選ぶ。選んだものの中から・ほかの既存の名前・新しい名前(1つだけのときは、ほかの既存の名前から)
+function openTidyMerge(picked, { kind = TIDY.kind, preferred = '' } = {}) {
+  const { c, names, counts } = tidyData(kind);
   const from = picked.filter(n => names.includes(n)).sort((a, b) => counts.get(b) - counts.get(a));
   if (!from.length) return;
-  const others = names.filter(n => !from.includes(n)).sort((a, b) => a.localeCompare(b, 'ja'));
+  const others = names.filter(n => !from.includes(n));
   const many = from.length > 1;
   if (!many && !others.length) { toast(`まとめる先の${c.label}がありません`); return; }
   $('actionTitle').textContent = many ? 'どの名前にまとめる？' : `「${from[0]}」をどこへまとめる？`;
   const radio = (value, body, on) => `<label class="tidy-to"><input type="radio" name="tidyTo" value="${value}" ${on ? 'checked' : ''}>${body}</label>`;
   $('actionMenu').innerHTML = `<div class="tidy-sheet">
-    ${many ? from.map((n, i) => radio(i, `<b>${escapeHtml(n)}</b><span class="n">${counts.get(n).toLocaleString()}件</span>`, i === 0)).join('') : ''}
-    ${others.length ? radio('other', `<span>ほかの${c.label}</span>`, !many) + `<select id="tidyOther" class="inp" aria-label="ほかの${c.label}"><option value="">選んでください</option>${others.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}（${counts.get(n)}件）</option>`).join('')}</select>` : ''}
-    ${many ? radio('new', '<span>新しい名前をつける</span>', false) + '<input id="tidyNew" class="inp" type="text" autocomplete="off" aria-label="新しい名前" placeholder="新しい名前">' : ''}
+    ${many ? from.map((n, i) => radio(i, `<b>${escapeHtml(n)}</b><span class="n">${counts.get(n).toLocaleString()}件</span>`, i === 0)).join('') + radio('other', `<span>ほかの${c.label}・新しい名前</span>`, false) : ''}
+    <div id="tidyOther"></div>
     <div id="tidyPreview" class="tidy-preview" aria-live="polite"></div>
     <button class="btn primary" type="button" id="tidyGo"></button></div>`;
-  const box = $('actionMenu'), go = $('tidyGo'), other = $('tidyOther'), fresh = $('tidyNew');
-  const mode = () => box.querySelector('[name="tidyTo"]:checked')?.value;
-  const newName = () => { const raw = normalizeSpaces(fresh.value).slice(0, 40); return raw ? resolveTagName(kind, raw) : ''; }; // 書き方だけ違う名前がすでにあれば、そちらを使う
-  const target = () => { const m = mode(); return m === 'other' ? other.value : m === 'new' ? newName() : from[Number(m)]; };
+  const box = $('actionMenu'), go = $('tidyGo'), other = $('tidyOther');
+  let found = '';
+  const mode = () => many ? box.querySelector('[name="tidyTo"]:checked')?.value : 'other';
+  const target = () => mode() === 'other' ? found : from[Number(mode())];
   const update = () => {
-    const m = mode(), to = target();
-    if (other) other.hidden = m !== 'other';
-    if (fresh) fresh.hidden = m !== 'new';
+    const to = target();
+    other.hidden = mode() !== 'other';
     const gone = from.filter(n => n !== to), moved = gone.reduce((s, n) => s + counts.get(n), 0);
     go.disabled = !to;
     go.textContent = to ? `「${to}」にまとめる` : 'まとめる先を選んでください';
     $('tidyPreview').innerHTML = to ? `<b>${escapeHtml(to)}</b> が ${((counts.get(to) || 0) + moved).toLocaleString()}件になります。<br>${gone.map(n => `「${escapeHtml(n)}」`).join('')}は名前だけなくなり、中身は残ります。` : '';
   };
-  box.querySelectorAll('[name="tidyTo"]').forEach(r => r.addEventListener('change', () => { update(); if (mode() === 'new') fresh.focus(); }));
-  other?.addEventListener('change', update);
-  fresh?.addEventListener('input', update);
+  makeFinder(other, { kind, names: others, counts, selected: others.includes(preferred) ? preferred : '', newable: many, label: `まとめる先の${c.label}`, onChange: name => { found = name; update(); } });
+  box.querySelectorAll('[name="tidyTo"]').forEach(r => r.addEventListener('change', update));
   go.addEventListener('click', () => {
     const to = target();
     if (!to) return;
     closeSheet($('actionSheet'));
     const done = mergeCategories(kind, from, to);
-    if (done) tidyFinish(done, `${done.merges.length}個を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）`);
+    if (done) tidyFinish(done, many ? `${done.merges.length}個を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）` : `「${from[0]}」を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）`);
   });
   update();
   showSheet($('actionSheet'));
@@ -1940,42 +1975,7 @@ function refile(id, name, { created = false } = {}) {
 }
 
 /* ============ 引き出しの整理(画面) ============ */
-let orgUndo = null, orgUndoTimer = null;
-function openMergeDialog(kind, fromName, preferredTarget) {
-  const label = kind === 'links' ? '引き出し' : 'カテゴリ';
-  const targets = organizerConfig[kind].names().filter(n => n !== fromName);
-  if (!targets.length) { toast(`統合先にできる${label}がありません`); return; }
-  const selected = targets.includes(preferredTarget) ? preferredTarget : targets[0];
-  const fromCount = organizerConfig[kind].count(fromName);
-  $('actionTitle').textContent = `${label}を統合`;
-  $('actionMenu').innerHTML = `<div style="padding:10px 6px;display:grid;gap:10px">
-    <div>移動元 <b>${escapeHtml(fromName)}</b>（${fromCount.toLocaleString()}件）</div>
-    <select id="mergeTargetSelect" class="select inp">${targets.map(n => `<option value="${escapeHtml(n)}" ${n === selected ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
-    <div id="mergePreview" class="diff-note"></div>
-    <button class="btn primary" type="button" id="mergeConfirmBtn"></button>
-  </div>`;
-  const sel = $('mergeTargetSelect'), preview = $('mergePreview'), confirmBtn = $('mergeConfirmBtn');
-  function updatePreview() {
-    const toName = sel.value, toCount = organizerConfig[kind].count(toName);
-    preview.textContent = `${toName} ${toCount.toLocaleString()}件 → ${(toCount + fromCount).toLocaleString()}件／${fromName} ${fromCount.toLocaleString()}件 → 統合後に消えます`;
-    confirmBtn.textContent = `${fromCount.toLocaleString()}件を「${toName}」へ統合`;
-  }
-  sel.addEventListener('change', updatePreview);
-  confirmBtn.addEventListener('click', () => {
-    const toName = sel.value;
-    const snapshot = performMerge(kind, fromName, toName);
-    closeSheet($('actionSheet'));
-    render();
-    if (snapshot) {
-      clearTimeout(orgUndoTimer);
-      orgUndo = snapshot;
-      orgUndoTimer = setTimeout(() => { orgUndo = null; }, 8000);
-      toast(`${snapshot.affectedIds.length.toLocaleString()}件を「${toName}」へ統合しました`, { action: { label: '元に戻す', fn: () => { undoMerge(orgUndo); orgUndo = null; render(); toast('元に戻しました'); } }, ms: 8000 });
-    }
-  });
-  updatePreview();
-  showSheet($('actionSheet'));
-}
+const openMergeDialog = (kind, fromName, preferred) => openTidyMerge([fromName], { kind, preferred });
 function openOrganizerActions(kind, name) {
   const label = kind === 'links' ? '引き出し' : 'カテゴリ';
   const count = organizerConfig[kind].count(name);
