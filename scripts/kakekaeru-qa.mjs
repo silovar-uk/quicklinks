@@ -557,7 +557,7 @@ const results = []; let failed = 0;
 try {
   for (const c of checks.filter(c => PHASES.has(c.phase))) {
     try { await c.fn(browser); results.push(`PASS ${c.phase} ${c.name}`); }
-    catch (e) { failed++; results.push(`FAIL ${c.phase} ${c.name}\n     ${String(e.message).split('\n')[0]}`); }
+    catch (e) { failed++; results.push(`FAIL ${c.phase} ${c.name}\n     ${String(e.message).split('\n').slice(0, 14).join('\n     ')}`); }
   }
 } finally { await browser.close(); }
 console.log(results.join('\n'));
