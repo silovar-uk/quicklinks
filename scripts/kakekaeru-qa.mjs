@@ -162,7 +162,7 @@ const checks = [
   }),
   check('P1', 'スマホ:保存しても見ている引き出しと位置は動かない(知らせと光で伝える)', async b => {
     const { page, context } = await open(b, SE, mobile);
-    await page.locator('#chips [data-drawer="あとで読む"]').click();
+    await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-drawer="あとで読む"]').click();
     await page.locator('#center').evaluate(el => { el.scrollTop = 200; });
     const before = await page.locator('#center').evaluate(el => el.scrollTop);
     await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(NEW_URL('stay'));
@@ -170,7 +170,7 @@ const checks = [
     await page.waitForFunction(() => !document.querySelector('#searchSheet').open, null, { timeout: 3000 });
     await page.waitForTimeout(200);
     assert.equal((await itemOf(page, NEW_URL('stay')))?.projectName, 'しごと');
-    assert.equal(await page.locator('#chips [aria-pressed="true"]').getAttribute('data-drawer'), 'あとで読む', '保存で引き出しが切り替わった');
+    assert.equal(await page.locator('#drawerName').innerText(), 'あとで読む', '保存で引き出しが切り替わった');
     const after = await page.locator('#center').evaluate(el => el.scrollTop);
     assert.ok(Math.abs(after - before) <= 2, `一覧が動いた(${before} → ${after})`);
     assert.match(await page.locator('#toast').innerText(), /「しごと」/); await context.close();
@@ -474,7 +474,7 @@ const checks = [
     await openAdd(r.page); await r.page.locator('#fCat').fill('生まれたて'); await r.page.locator('#fCat').press('Enter');
     assert.equal(await r.page.locator('#fTags [data-name="生まれたて"]').evaluate(el => getComputedStyle(el).animationName), 'none'); await r.context.close();
   }),
-  check('P4', 'スマホ:新しい引き出しに保存すると、上の引き出しの列の先頭に出て光り、「新しい引き出し「◯◯」に入れました」と知らせる', async () => {
+  check('P4', 'スマホ:新しい引き出しに保存すると、札のシートの先頭に出て光り、「新しい引き出し「◯◯」に入れました」と知らせる', async () => {
     await eachEngine(async (b, name) => {
       const { page, context } = await open(b, SE, mobile);
       await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill(`${NEW_URL('born-' + name)} #はじめての棚`);
@@ -482,10 +482,11 @@ const checks = [
       await page.locator('#linkSheet[open] #fTags [data-name="はじめての棚"]').click();
       await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
       assert.equal((await itemOf(page, NEW_URL('born-' + name)))?.projectName, 'はじめての棚', `${name}: 保存先`);
-      const first = page.locator('#chips [data-drawer]:not([data-drawer="ALL"]):not([data-drawer="UNOPENED"])').first();
-      assert.equal(await first.getAttribute('data-drawer'), 'はじめての棚', `${name}: 列の先頭にない`);
-      assert.equal(await first.evaluate(el => el.classList.contains('is-born')), true, `${name}: 光らない`);
       assert.match(await page.locator('#toast').innerText(), /新しい引き出し「はじめての棚」に入れました/);
+      await page.locator('#drawerOpen').click();
+      const first = page.locator('#dTags [data-drawer]').first();
+      assert.equal(await first.getAttribute('data-drawer'), 'はじめての棚', `${name}: 札のシートの先頭にない`);
+      assert.equal(await first.evaluate(el => el.classList.contains('is-born')), true, `${name}: 光らない`);
       await context.close();
     });
   }),

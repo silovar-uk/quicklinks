@@ -9,7 +9,7 @@ const ICON = {
   unopened: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="f" cx="12" cy="12" r="2.5"/></svg>',
   star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.3 7.2 18.9l.9-5.4-3.9-3.8 5.4-.8z"/></svg>',
   prompt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h4l10-10-4-4L5 15v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.1L10.6 2.5L13.4 2.5L13.7 5.1L15.7 5.9L17.7 4.3L19.7 6.3L18.1 8.3L18.9 10.3L21.5 10.6L21.5 13.4L18.9 13.7L18.1 15.7L19.7 17.7L17.7 19.7L15.7 18.1L13.7 18.9L13.4 21.5L10.6 21.5L10.3 18.9L8.3 18.1L6.3 19.7L4.3 17.7L5.9 15.7L5.1 13.7L2.5 13.4L2.5 10.6L5.1 10.3L5.9 8.3L4.3 6.3L6.3 4.3L8.3 5.9Z"/><circle cx="12" cy="12" r="2.9"/></svg>',
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="5" cy="12" r="1.5"/><circle class="f" cx="12" cy="12" r="1.5"/><circle class="f" cx="19" cy="12" r="1.5"/></svg>',
   undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   organize: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h7"/></svg>',
@@ -27,7 +27,7 @@ const dot = name => `<span class="dot" style="--c:${escapeHtml(getProjectColor(n
 function focusLocator(el) {
   if (!el || el === document.body) return null;
   if (el.id) return { by: 'id', value: el.id };
-  for (const attr of ['data-rail', 'data-drawer', 'data-kind', 'data-seg', 'data-sort', 'data-id', 'data-cat', 'data-org']) {
+  for (const attr of ['data-rail', 'data-kind', 'data-seg', 'data-id', 'data-cat', 'data-org']) {
     if (el.hasAttribute(attr)) return { by: 'attr', attr, value: el.getAttribute(attr) };
   }
   return null;
@@ -41,7 +41,7 @@ function restoreFocus(locator) {
   el?.focus?.({ preventScroll: true });
 }
 
-/* ============ 引き出し(左のrail・スマホのchips) ============ */
+/* ============ 引き出し(左のrail・スマホのボタンと札のシート) ============ */
 function moodCounts() {
   const m = new Map();
   state.items.filter(i => !i.archived).forEach(item => { const p = item.projectName || '未分類'; m.set(p, (m.get(p) || 0) + 1); });
@@ -74,16 +74,58 @@ function renderRail() {
   $('rail').innerHTML = `<div class="rail-label">リンク</div>${railItem('all', ICON.all, 'ぜんぶ', activeLinks, String(cur === 'all'))}${railItem('unopened', ICON.unopened, 'まだ開いていない', state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length, String(cur === 'unopened'))}${favs ? railItem('fav', ICON.star, 'お気に入り', favs, String(cur === 'fav')) : ''}<div class="rail-label">引き出し</div>${drawers}<div class="rail-label">プロンプト</div>${railItem('prompts', ICON.prompt, 'すべてのプロンプト', state.promptMemos.length, String(cur === 'prompts'))}<div class="rail-sep"></div>${railItem('manage', ICON.gear, '管理', '', String(cur === 'manage'))}`;
   if (U.organize) bindOrganizerDrag($('rail'), 'links');
 }
-function renderChips() {
+const MOODS = { ALL: 'ぜんぶ', UNOPENED: 'まだ開いていない', FAV: 'お気に入り' };
+const drawerTitle = () => MOODS[U.drawer] || U.drawer;
+const SORTS = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
+const sortOptions = () => SORTS.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
+// スマホで引き出しを絞っているか。このあいだは「めくる」を隠して、該当する一覧だけを見せる
+const narrowed = () => hand() && U.drawer !== 'ALL';
+mqHand.addEventListener('change', () => { if (U.view === 'links' && U.drawer !== 'ALL') render(); });
+// 上の種類の切り替えと、スマホの「いま見ている引き出し」のボタン。ボタンは作り直さず、文字と色だけを変える(揺らさない)
+function renderTop() {
   const seg = U.view === 'prompts' ? 'prompts' : 'links';
   $$('#seg [data-seg]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.seg === seg)));
-  $('segLinks').textContent = state.items.filter(i => !i.archived).length;
+  const active = state.items.filter(i => !i.archived);
+  $('segLinks').textContent = active.length;
   $('segPrompts').textContent = state.promptMemos.length;
-  $('chips').hidden = U.view !== 'links';
-  const activeLinks = state.items.filter(i => !i.archived).length;
-  $('chips').innerHTML = `<button class="chip" type="button" data-drawer="ALL" aria-pressed="${U.drawer === 'ALL'}">ぜんぶ ${activeLinks}</button><button class="chip" type="button" data-drawer="UNOPENED" aria-pressed="${U.drawer === 'UNOPENED'}">まだ開いていない ${state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length}</button>` +
-    (U.born ? [moodCounts().find(([n]) => n === U.born) || [U.born, 0], ...moodCounts().filter(([n]) => n !== U.born).slice(0, 11)] : moodCounts().slice(0, 12)).map(([n, c]) => `<button class="chip" type="button" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}">${escapeHtml(n)} ${c}</button>`).join('') +
-    `<button class="chip" type="button" data-drawer="…">引き出し・並び ›</button>`;
+  const bar = $('drawerBar'), on = U.drawer !== 'ALL';
+  bar.hidden = U.view !== 'links';
+  bar.classList.toggle('is-on', on);
+  bar.style.cssText = on && !MOODS[U.drawer] ? (c => `--c:${c.border};--bg:${c.bg};--tx:${c.text}`)(getProjectColor(U.drawer)) : '';
+  $('drawerName').textContent = drawerTitle();
+  $('drawerCount').textContent = `${on ? active.filter(passesUi).length : active.length}件`;
+  $('drawerClear').hidden = !on;
+}
+// 引き出しの札のシート。保存のときと同じ札・同じ並び(最近使った順)で、押すとその引き出しだけになる
+function renderDrawerSheet() {
+  const active = state.items.filter(i => !i.archived), counts = new Map(moodCounts());
+  const mood = (key, icon, n) => `<button type="button" class="tag tag-mood" data-drawer="${key}" aria-pressed="${U.drawer === key}" ${n || key === 'ALL' ? '' : 'disabled'}>${icon}<span class="nm">${MOODS[key]}</span><span class="n">${n}</span></button>`;
+  $('dMoods').innerHTML = mood('ALL', ICON.all, active.length) + mood('UNOPENED', ICON.unopened, active.filter(i => !Number(i.clickCount || 0)).length) + mood('FAV', ICON.star, active.filter(isFavorite).length);
+  const names = recentCats(Infinity).filter(n => counts.has(n)).sort((a, b) => (b === U.born) - (a === U.born) || isUncategorizedCategory(a) - isUncategorizedCategory(b));
+  $('dTags').innerHTML = names.map(n => `<button type="button" class="tag${n === U.born ? ' is-born' : ''}" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}" aria-label="${escapeHtml(n)} ${counts.get(n)}件" style="${tileStyle(n)}">${dot(n)}<span class="nm">${capHtml(n)}</span><span class="n">${counts.get(n)}</span></button>`).join('');
+  $('dSort').innerHTML = sortOptions();
+}
+function openDrawerSheet() {
+  $('dFind').value = '';
+  $('dTags').style.minHeight = '';
+  renderDrawerSheet();
+  filterDrawerSheet();
+  showSheet($('drawerSheet'));
+  $('dTags').style.minHeight = $('dTags').offsetHeight + 'px'; // 名前で絞っても、シートの高さを変えない
+}
+function filterDrawerSheet() {
+  const key = tagKey(normalizeSpaces($('dFind').value));
+  const tags = [...$('dTags').children];
+  tags.forEach(el => { el.hidden = !!key && !tagKey(el.dataset.drawer).includes(key); });
+  $('dNone').hidden = !key || tags.some(el => !el.hidden);
+}
+function showDrawer(name) {
+  if (document.activeElement === $('dFind')) $('dFind').blur();
+  // 絞った画面には「さっと・じっくり」の切り替えが出ないので、ぜんぶの長さで見せる
+  Object.assign(U, { view: 'links', drawer: name, kind: 'all' });
+  closeSheet($('drawerSheet'));
+  render();
+  $('center').scrollTop = 0;
 }
 
 // リンクの札(いまの引き出し)。押すと、その場で掛け替えのシートが開く(計画書4.3)。mood は束・一覧と同じ「引き出し名」の目印
@@ -126,7 +168,7 @@ function fillDeck(pos) {
   return filled;
 }
 function renderDeck() {
-  const show = U.view === 'links' && !U.query.trim();
+  const show = U.view === 'links' && !U.query.trim() && !narrowed();
   $('deck').hidden = !show;
   if (!show) return;
   const mk = deck(U.drawer, U.kind);
@@ -340,7 +382,7 @@ function focusSavedItem(id) {
 /* ============ 引き出しが生まれる(計画書4.4) ============ */
 // まだない引き出しか。保存の前に確かめ、生まれたら知らせて光らせる
 const isNewDrawer = name => !isCategoryBlank(name) && !isUncategorizedCategory(name) && !tagChoices('links').names.includes(name);
-// 生まれた引き出しを、上の列(スマホ)と左の引き出し(PC)の先頭近くに出して、ひと呼吸だけ光らせる
+// 生まれた引き出しを、札のシート(スマホ)の先頭と左の引き出し(PC)で、ひと呼吸だけ光らせる
 function markBorn(name) {
   U.born = name;
   clearTimeout(markBorn.t);
@@ -688,13 +730,12 @@ function renderLib() {
   }
   $('lib').classList.remove('list1');
   sel.hidden = false;
-  const name = U.drawer === 'ALL' ? 'ぜんぶ' : U.drawer === 'UNOPENED' ? 'まだ開いていない' : U.drawer === 'FAV' ? 'お気に入り' : U.drawer;
+  const name = drawerTitle();
   const list = libList();
   const recoveryBulk=U.drawer==='復元待ち（元URL未特定）'?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0"><button type="button" class="btn primary" data-recovery-batch>GPTで一括URL復元</button><span class="n">検索対象をまとめて出力・結果を一括入力</span></div>':'';
   $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
   $('libCount').textContent = `${list.length}件 / 全${state.items.filter(x=>!x.archived).length}件`;
-  const opts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['clicked', '最近開いた順'], ['clicks', 'よく開く順'], ['project', '引き出し順'], ['title', '名前順']];
-  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${state.linkSort === v ? 'selected' : ''}>${t}</option>`).join('');
+  sel.innerHTML = sortOptions();
   if (!list.length) { $('lib').innerHTML = recoveryBulk+`<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
     const monthOf = l => { const d = new Date(l.addedAt); return `${d.getFullYear()}年${d.getMonth() + 1}月`; };
@@ -2073,8 +2114,8 @@ render = function () {
   const focused = focusLocator(document.activeElement);
   $('desk').dataset.view = U.view;
   renderRail();
-  renderChips();
-  if (U.born) $$(`#rail [data-rail="cat:${CSS.escape(U.born)}"], #chips [data-drawer="${CSS.escape(U.born)}"]`).forEach(el => el.classList.add('is-born'));
+  renderTop();
+  if (U.born) $$(`#rail [data-rail="cat:${CSS.escape(U.born)}"]`).forEach(el => el.classList.add('is-born'));
   renderDeck();
   window.QLThoughts?.syncVisibility?.();
   renderLib();
@@ -2131,7 +2172,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-org-done]')) { U.organize = false; closeSheet($('catSheet')); render(); return; }
   const orgMore = t.closest('[data-org-more]');
   if (orgMore) { openOrganizerActions(orgMore.dataset.orgKind || 'links', orgMore.dataset.orgMore); return; }
-  if (t.closest('[data-org-open]')) { U.organize = true; $('catSheetTitle').textContent = '引き出しを整理'; $('catMenu').innerHTML = orgHtml('links'); bindOrganizerDrag($('catMenu'), 'links'); return; }
+  if (t.closest('[data-org-open]')) { closeSheet($('drawerSheet')); $('catSheetTitle').textContent = '引き出しを整理'; $('catMenu').innerHTML = orgHtml('links'); bindOrganizerDrag($('catMenu'), 'links'); showSheet($('catSheet')); return; }
   if (t.closest('#promptOrganizeButton')) { $('catSheetTitle').textContent = 'カテゴリを整理'; $('catMenu').innerHTML = orgHtml('prompts'); bindOrganizerDrag($('catMenu'), 'prompts'); showSheet($('catSheet')); return; }
 
   const rail = t.closest('[data-rail]');
@@ -2153,24 +2194,10 @@ document.addEventListener('click', e => {
   const seg = t.closest('[data-seg]');
   if (seg) { switchView(seg.dataset.seg === 'prompts' ? 'prompts' : 'links'); return; }
 
-  const chip = t.closest('#chips [data-drawer]');
-  if (chip) {
-    if (chip.dataset.drawer === '…') {
-      const sorts = [['recent', '新しい順'], ['oldest', '寝かせた順(古い順)'], ['unopened', 'まだ開いていない順'], ['title', '名前順']];
-      $('catSheetTitle').textContent = '引き出しと並び順';
-      $('catMenu').innerHTML = '<button type="button" data-org-open>引き出しを整理</button>' +
-        sorts.map(([v, x]) => `<button type="button" data-sort="${v}">${state.linkSort === v ? '✓ ' : ''}${escapeHtml(x)}</button>`).join('') +
-        moodCounts().map(([n, c]) => `<button type="button" data-pick="${escapeHtml(n)}">${dot(n)}${escapeHtml(n)}<span style="margin-left:auto;color:var(--muted)">${c}</span></button>`).join('') +
-        '<button type="button" data-close>閉じる</button>';
-      showSheet($('catSheet'));
-      return;
-    }
-    U.drawer = chip.dataset.drawer; render(); return;
-  }
-  const so = t.closest('[data-sort]');
-  if (so) { state.linkSort = so.dataset.sort; save(); closeSheet($('catSheet')); render(); return; }
-  const pickEl = t.closest('[data-pick]');
-  if (pickEl) { U.drawer = pickEl.dataset.pick; U.view = 'links'; closeSheet($('catSheet')); render(); return; }
+  if (t.closest('#drawerOpen')) { openDrawerSheet(); return; }
+  if (t.closest('#drawerClear')) { showDrawer('ALL'); $('drawerOpen').focus({ preventScroll: true }); return; }
+  const tile = t.closest('#drawerSheet [data-drawer]');
+  if (tile) { showDrawer(tile.dataset.drawer); return; }
   const kindBtn = t.closest('.kinds [data-kind]');
   if (kindBtn) { U.kind = kindBtn.dataset.kind; render(); return; }
 
@@ -2249,6 +2276,16 @@ $('deckTrack').addEventListener('scroll', () => {
     if ((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) !== best) markCurrent(best);
   }, 120);
 });
+$('dFind').addEventListener('input', filterDrawerSheet);
+$('dFind').addEventListener('compositionend', filterDrawerSheet);
+// 変換を確定するEnterでは決めない(Safariは確定のEnterを isComposing=false・keyCode 229 で送る)
+$('dFind').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const hits = [...$('dTags').children].filter(el => !el.hidden);
+  if (hits.length === 1) showDrawer(hits[0].dataset.drawer); else $('dFind').blur();
+});
+$('dSort').addEventListener('change', e => { state.linkSort = e.target.value; save(); closeSheet($('drawerSheet')); render(); $('center').scrollTop = 0; });
 $('deckPrev').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) - 1); });
 $('deckNext').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) + 1); });
 $('sortSelect').addEventListener('change', e => { state.linkSort = e.target.value; save(); render(); });

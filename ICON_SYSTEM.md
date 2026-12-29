@@ -59,6 +59,10 @@ Quick Linksでは、機能アイコンを「文字」ではなく「UI形状」�
 - 管理画面の開閉「＋／−」をフォント字形からCSS geometryへ変更
 - キャッシュキーを更新
 
+## Applied on 2026-12-29
+
+- 管理のアイコンを、太陽に見える放射線から、歯が8つの歯車の輪郭へ変更（`ICON.gear` と `index.html` の `#manageButton` は同じ図形）
+
 ## Review checklist
 
 - [ ] フォントを変えても操作アイコンの位置が変わらない

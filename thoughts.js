@@ -245,9 +245,9 @@
   // View-only state: never included in synced thought records.
   const expandedThoughts = new Set();
   const READER_KEY = 'quicklinks-reader-ui-v1';
-  let readerPrefs = {font:17, density:'compact', ...read(READER_KEY,{})};
+  let readerPrefs = {font:17, ...read(READER_KEY,{})};
   readerPrefs.font = Math.max(14, Math.min(24, Number(readerPrefs.font)||17));
-  readerPrefs.density = readerPrefs.density==='comfortable'?'comfortable':'compact';
+  delete readerPrefs.density; // 以前の「表示:コンパクト/ゆったり」の設定は使わない
   let readerId=null, readerOrigin=null, readerObserver=null, previewFrame=0;
   const historyOf = n => Array.isArray(n?.history)?n.history:[];
   const countText = s => Array.from(String(s??'')).length;
@@ -511,7 +511,6 @@ function renderLibrary({U,state,itemHtml}) {
     const normal = U.view === 'links' && U.drawer === 'ALL' && U.kind === 'all' && !U.query.trim();
     const toolbar = byId('ql-list-toggle');
     if (toolbar) toolbar.hidden = !normal;
-    const density=byId('ql-density');if(density)density.hidden=!(normal&&(listMode==='thoughts'||listMode==='all'||listMode==='tasks'));
     if (U.query.trim()) selectedTag='';
     const tagBar = byId('ql-tag-filter');
     if (tagBar) {
@@ -753,10 +752,6 @@ function renderLibrary({U,state,itemHtml}) {
     tagFilter.addEventListener('click',e=>{
       if(e.target.closest('[data-clear-tag]'))applyTagFilter('');
     });
-    const density=document.createElement('button');density.type='button';density.id='ql-density';density.className='btn quiet ql-density';
-    const applyDensity=()=>{density.textContent=readerPrefs.density==='compact'?'表示：コンパクト':'表示：ゆったり';density.setAttribute('aria-pressed',String(readerPrefs.density==='comfortable'));byId('lib').classList.toggle('ql-comfortable',readerPrefs.density==='comfortable');queuePreviewMeasure()};
-    density.addEventListener('click',()=>{readerPrefs.density=readerPrefs.density==='compact'?'comfortable':'compact';saveReaderPrefs();applyDensity()});
-    if(typeof byId('lib').classList.toggle==='function'){byId('sortSelect').before(density);applyDensity()}
     byId('lib').addEventListener('click',onListClick);
     byId('mResults').addEventListener('click',onListClick);
     function renderListButtons() {

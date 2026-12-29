@@ -19,7 +19,6 @@
 .ql-list-toggle{display:flex;gap:3px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--sheet);margin-left:auto;flex:0 0 auto}
 .ql-list-toggle button{border:0;background:none;padding:4px 8px;border-radius:6px;font-size:11px;white-space:nowrap;color:var(--ink2)}
 .ql-list-toggle button[aria-pressed="true"]{background:var(--ink);color:white}
-.lib-head .ql-list-toggle + select{margin-left:0}
 .ql-thought-item .ql-thought-open{display:flex;width:100%;border:0;background:transparent;text-align:left;cursor:pointer;flex:1}
 .ql-thought-item .item-title{overflow-wrap:anywhere;white-space:pre-wrap}
 .ql-thought-item .item-desc{white-space:pre-wrap}
@@ -111,7 +110,7 @@
 
 /* Mobile app shell hid the library header. Make the thought/task filters reachable. */
 @media(max-width:899px){
-  .lib-head:has(.ql-list-toggle:not([hidden])){display:flex;height:auto;min-height:48px;flex-wrap:wrap;padding:8px 12px}
+  .lib-head:has(.ql-list-toggle:not([hidden])){display:flex;height:auto;min-height:48px;flex-wrap:wrap;padding:8px 12px;position:static}
   .ql-list-toggle{margin-left:0;max-width:100%;flex-wrap:wrap}
   .ql-list-toggle button{min-height:36px;font-size:12px}
 }
@@ -178,7 +177,7 @@
 .ql-preview-count{font-size:11px;color:var(--ink2);margin-right:auto}
 .ql-read,.ql-expand{font:inherit;font-size:12px;font-weight:650;line-height:1.25;min-height:32px;padding:5px 8px;border:1px solid var(--ql-thought-edge);border-radius:7px;background:var(--sheet);color:var(--ql-thought-ink);cursor:pointer}
 .ql-read{background:var(--ql-thought-ink);color:#fff;border-color:var(--ql-thought-ink)}
-.ql-expand[hidden],.ql-density[hidden]{display:none!important}
+.ql-expand[hidden]{display:none!important}
 .ql-read:focus-visible,.ql-expand:focus-visible,.ql-deck-read-body:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .ql-thought-item .ql-thought-open{cursor:auto;flex:0 0 auto;box-sizing:border-box;min-width:0}
 .ql-thought-item .ql-preview-body{font-weight:500;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
@@ -186,7 +185,6 @@
 .ql-is-expanded .ql-preview-body,.ql-is-expanded .ql-preview-append{display:block;overflow:visible;-webkit-line-clamp:unset;white-space:pre-wrap;max-inline-size:40em}
 .ql-is-expanded .ql-preview-body{font-size:16px;line-height:1.9}
 .ql-is-expanded .ql-preview-append{border-top:1px solid var(--ql-thought-edge);padding-top:8px}
-.ql-comfortable .ql-thought-item:not(.ql-is-expanded) .ql-preview-body{-webkit-line-clamp:6}
 .ql-is-clipped .ql-preview-body{position:relative}
 .ql-thought-card .ql-preview-tools{padding:0;gap:4px}
 .ql-deck-preview{flex:1 1 auto;min-height:0;overflow:hidden}
@@ -194,7 +192,6 @@
 .ql-deck-read-body .ql-preview-body{font-size:15px;line-height:1.55;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
 .ql-thought-card .card-actions{flex-shrink:0}
 .ql-thought-card .ql-task-subtitle{flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;margin:0}
-.ql-density{font-size:12px;white-space:nowrap}
 .ql-reader{box-sizing:border-box;width:min(920px,calc(100% - 32px));height:min(92dvh,980px);max-height:none;max-width:none;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--sheet);color:var(--ink);overflow:hidden}
 .ql-reader[open]{display:flex;flex-direction:column}
 .ql-reader::backdrop{background:#0009}
