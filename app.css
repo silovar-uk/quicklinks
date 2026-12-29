@@ -207,6 +207,47 @@ mark{background:#fbe3a4;color:inherit;border-radius:2px;padding:0 1px}
 .m-sec h3{margin:0;font-size:15px}
 .m-sec p{margin:0;font-size:13px;color:var(--ink2);line-height:1.7}
 .m-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* 分類の整理 */
+#tidy{scroll-margin-top:8px}
+.tidy-seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--well)}
+.tidy-seg button{flex:1;min-width:0;min-height:38px;padding:0 6px;border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:600;color:var(--ink2)}
+.tidy-seg button[aria-pressed="true"]{background:var(--sheet);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+#tidy .n{margin-left:4px;color:var(--muted);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tidy-box{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--sheet)}
+.tidy-box h4{margin:0;font-size:14px}
+.tidy-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#tidySort{height:36px;border:0;background:transparent;color:var(--ink2);font-size:13px;text-align:right}
+.tidy-chips{display:flex;flex-wrap:wrap;gap:6px}
+.tidy-chips button{max-width:100%;min-height:40px;padding:0 12px;border:1px dashed var(--line2);border-radius:999px;background:transparent;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tidy-chips button[aria-pressed="true"]{border:1px solid #e8c9ca;background:var(--tint);color:var(--bad);font-weight:600}
+.tidy-chips button[aria-pressed="true"]::before{content:"✓ "}
+.tidy-main{height:44px}
+.tidy-pair{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.tidy-pair b{color:var(--ink)}
+.tidy-pair i{margin:0 6px;font-style:normal;color:var(--muted)}
+.tidy-pair .btn{height:40px;flex:0 0 auto}
+.tidy-row{display:flex;align-items:center;border-top:1px solid var(--line)}
+.tidy-row label{flex:1;min-width:0;min-height:52px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.tidy-row input,.tidy-to input{width:20px;height:20px;margin:0;flex:0 0 auto;accent-color:var(--accent)}
+.tidy-row:has(input:checked){background:var(--tint)}
+.tidy-name{flex:1;min-width:0;display:grid;line-height:1.4}
+.tidy-name b,.tidy-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tidy-name b{font-size:14px}
+.tidy-name small{font-size:12px;color:var(--muted)}
+.tidy-row .org-more{flex:0 0 40px;height:44px}
+.tidy-bar{position:sticky;bottom:0;z-index:2;display:flex;gap:8px;margin:0 -14px -14px;padding:10px 14px;border-top:1px solid var(--line2);border-radius:0 0 12px 12px;background:var(--sheet)}
+.tidy-bar .btn{height:44px}
+.tidy-bar .primary{flex:1}
+/* 選んでいるあいだは、重なる「思ったこと」を引っ込める */
+body:has(#manage:not([hidden]) #tidyBar:not([hidden])) #ql-thought-fab{display:none!important}
+.tidy-done{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 14px;border-radius:10px;background:var(--okbg);color:var(--ok);font-size:13px;font-weight:600}
+.tidy-done span{min-width:0;overflow-wrap:anywhere}
+.tidy-sheet{display:grid;gap:8px;padding:6px 8px 8px}
+.tidy-to{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer;overflow-wrap:anywhere}
+.tidy-to .n{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
+.tidy-preview{padding:10px 12px;border-radius:8px;background:var(--well);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.tidy-preview:empty{display:none}
+.menu .tidy-sheet .btn.primary{justify-content:center;border:0;color:#fff;min-width:0;white-space:normal}
 .care-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .care-stat{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
 .care-stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
@@ -406,6 +447,7 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   .row-copy{height:36px;margin-right:12px}
   #bottomBar{display:flex}
   dialog.bottom,dialog.side{width:100%;height:auto;margin:auto 0 0;border-radius:16px 16px 0 0;max-height:calc(var(--shell-h,100dvh) - 8px)}
+  dialog.bottom:has(.tidy-sheet){height:fit-content} /* 中身の高さで下に出し、ボタンを親指の近くに置く */
 
   /* リンク保存は「小さなモーダル」ではなく、短時間の作業画面として全画面にする */
   #linkSheet{

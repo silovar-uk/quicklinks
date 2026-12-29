@@ -81,6 +81,12 @@ jobs:
           LOCAL_URL: http://127.0.0.1:4173/
         run: node scripts/category-organizer-regression.mjs
 
+      - name: Run category tidy regression QA
+        env:
+          LOCAL_URL: http://127.0.0.1:4173/
+          VISUAL_QA_DIR: visual-qa
+        run: node scripts/tidy-regression.mjs
+
       - name: Run mobile app shell regression QA
         env:
           LOCAL_URL: http://127.0.0.1:4173/
