@@ -53,6 +53,8 @@ mark{background:#fbe3a4;color:inherit;border-radius:2px;padding:0 1px}
 .btn.quiet:hover{background:rgba(0,0,0,.05)}
 .btn.danger{color:var(--bad);border-color:#e8c9ca}
 .btn[disabled]{opacity:.45;cursor:default}
+/* 押せないあいだは赤をやめる(赤い地に薄い文字は読めない) */
+.btn.primary[disabled]{opacity:1;background:var(--well);border-color:var(--line2);color:var(--ink2)}
 .btn .kbd{margin-left:2px;background:transparent;border-color:rgba(255,255,255,.5);color:inherit}
 .btn:not(.primary) .kbd{border-color:var(--line2)}
 .icon-btn{width:44px;height:44px;border:0;border-radius:10px;background:transparent;display:none;place-items:center;color:var(--ink2)}
@@ -247,7 +249,25 @@ body:has(#manage:not([hidden]) #tidyBar:not([hidden])) #ql-thought-fab{display:n
 .tidy-to .n{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
 .tidy-preview{padding:10px 12px;border-radius:8px;background:var(--well);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .tidy-preview:empty{display:none}
-.menu .tidy-sheet .btn.primary{justify-content:center;border:0;color:#fff;min-width:0;white-space:normal}
+.menu .tidy-sheet .btn.primary{justify-content:center;border:0;min-width:0;white-space:normal}
+.menu .tidy-sheet .btn.primary:not([disabled]){background:var(--accent);color:#fff}
+.menu .tidy-sheet .btn.primary[disabled]{background:var(--well)}
+/* 名前を探して1つ選ぶ欄 */
+.finder,.finder-find{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.finder-list{max-height:232px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:10px;background:var(--sheet)}
+.finder-list p{margin:0;padding:14px 12px;font-size:13px;color:var(--muted)}
+.finder .finder-list button{width:100%;min-height:46px;display:flex;align-items:center;gap:10px;padding:0 12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-size:15px;text-align:left}
+.finder .finder-list button:last-child{border-bottom:0}
+@media (hover:hover) and (pointer:fine){.finder .finder-list button:hover{background:var(--tint)}}
+.finder .finder-list .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finder .finder-list .n{margin-left:auto;flex:0 0 auto;color:var(--muted);font-size:13px}
+.finder .finder-list .is-new{color:var(--accent);font-weight:600}
+.finder-chosen{display:flex;align-items:center;gap:10px;min-height:52px;padding:4px 6px 4px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--tint);font-size:15px}
+.finder-chosen b{min-width:0;overflow-wrap:anywhere}
+.finder-chosen small{flex:0 0 auto;color:var(--muted);font-size:12px}
+.finder .finder-chosen .btn{flex:0 0 auto;min-height:40px;margin-left:auto;padding:0 12px;border:1px solid var(--line2);background:var(--sheet);font-size:13px}
+.tidy-sheet .finder-list{height:232px} /* 絞り込んでも入力欄の位置を動かさない */
+html.keyboard-open .finder .finder-list{height:auto;max-height:168px}
 .care-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .care-stat{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
 .care-stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
@@ -393,7 +413,7 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 .page-card .dup{margin-top:6px}
 .menu{display:grid;padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));overflow:auto}
 .menu button{min-height:48px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:15px;text-align:left;padding:0 10px;display:flex;align-items:center;gap:10px}
-.menu button:last-child{border-bottom:0;color:var(--muted)}
+.menu>button:last-child{border-bottom:0;color:var(--muted)}
 .menu button.danger{color:var(--bad)}
 .search-sheet .sheet-head{padding:8px 8px 8px 4px;gap:4px}
 #mSearchInput{flex:1;height:44px;font-size:16px;border:1px solid var(--line2);border-radius:10px;padding:0 12px}

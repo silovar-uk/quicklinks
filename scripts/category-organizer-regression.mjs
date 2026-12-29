@@ -80,15 +80,15 @@ async function testDesktop(browser) {
 
     await orgRow(page, '#rail', 'Alpha').locator('.org-more').click();
     await page.locator('#actionSheet').getByRole('button', { name: '別の引き出しに統合' }).click();
-    await page.locator('#mergeTargetSelect').selectOption('Beta');
+    await page.locator('#tidyOther [data-finder-name="Beta"]').click();
 
-    const preview = await page.locator('#mergePreview').innerText();
+    const preview = await page.locator('#tidyPreview').innerText();
     assert.match(preview, /Beta/);
-    assert.match(preview, /1件.*3件/);
+    assert.match(preview, /3件/);
     assert.match(preview, /Alpha/);
-    assert.match(preview, /統合後に消えます/);
+    assert.match(preview, /名前だけなくなり/);
 
-    await page.locator('#mergeConfirmBtn').click();
+    await page.locator('#tidyGo').click();
 
     let data = await stored(page);
     assert.equal(data.items.length, 3, 'merge keeps link count');
@@ -103,7 +103,7 @@ async function testDesktop(browser) {
     assert.deepEqual(data.projectColors.Beta, before.projectColors.Beta, 'target color is preserved');
 
     await page.locator('#toast button').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#toast .msg').innerText(), /2件を「Beta」へ統合しました/);
+    assert.match(await page.locator('#toast .msg').innerText(), /「Alpha」を「Beta」にまとめました（2件を移動）/);
     await page.locator('#toast button').click();
 
     data = await stored(page);
@@ -116,8 +116,8 @@ async function testDesktop(browser) {
     const drag = orgRow(page, '#rail', 'Alpha').locator('.org-drag');
     assert.equal(await drag.count(), 1, 'desktop drag handle is available');
     await drag.dragTo(orgRow(page, '#rail', 'Beta'));
-    await page.locator('#mergeTargetSelect').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#mergeTargetSelect').inputValue(), 'Beta', 'drop chooses merge target');
+    await page.locator('#tidyOther .finder-chosen').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#tidyOther .finder-chosen b').innerText(), 'Beta', 'drop chooses merge target');
     await page.locator('#actionSheet [data-close]').first().click();
 
     await page.locator('[data-rail="prompts"]').click();
@@ -125,8 +125,8 @@ async function testDesktop(browser) {
     await page.locator('#catSheet[open]').waitFor();
     await orgRow(page, '#catMenu', 'X').locator('.org-more').click();
     await page.locator('#actionSheet').getByRole('button', { name: '別のカテゴリに統合' }).click();
-    await page.locator('#mergeTargetSelect').selectOption('Y');
-    await page.locator('#mergeConfirmBtn').click();
+    await page.locator('#tidyOther [data-finder-name="Y"]').click();
+    await page.locator('#tidyGo').click();
     data = await stored(page);
     assert.equal(data.promptMemos.filter(item => item.categoryName === 'Y').length, 2, 'prompt categories merge');
     assert.equal(data.promptCategories.includes('X'), false, 'source prompt category disappears');

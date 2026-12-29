@@ -12,6 +12,7 @@ async function open() {
   const page = await context.newPage();
   await page.goto(BASE_URL); await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); await page.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [KEY, JSON.stringify({ items: [old], promptMemos: [], projects: ['しごと'] })]);
   await page.reload(); await page.locator('#bottomAdd').waitFor();
+  await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync, null, { timeout: 20000 }); // ボタンはHTMLに最初からあるので、動く準備まで待つ
   return { context, page };
 }
 const has = (page, url) => page.evaluate(([k, u]) => (LibraryStore.read()||{items:[]}).items.filter(x => x.url === u).length, [KEY, url]);
