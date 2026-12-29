@@ -2026,7 +2026,7 @@ function performRename(kind, oldName, newName) {
 }
 
 // 統合前の状態を返す。undoMerge にそのまま渡せば元に戻せる
-function performMerge(kind, fromName, toName) {
+function performMerge(kind, fromName, toName, { quiet = false } = {}) {
   if (!fromName || !toName || fromName === toName) return null;
   const snapshot = {
     kind, fromName, toName, affectedIds: [],
@@ -2050,12 +2050,14 @@ function performMerge(kind, fromName, toName) {
     if (state.currentPromptCategory === fromName) state.currentPromptCategory = toName;
     state.promptCategories = mergeName(state.promptCategories, fromName, toName);
   }
-  save();
-  notifyContentChanged(kind === 'links' ? 'project-merge' : 'prompt-category-merge');
+  if (!quiet) {
+    save();
+    notifyContentChanged(kind === 'links' ? 'project-merge' : 'prompt-category-merge');
+  }
   return snapshot;
 }
 
-function undoMerge(snapshot) {
+function undoMerge(snapshot, { quiet = false } = {}) {
   if (!snapshot) return;
   const ids = new Set(snapshot.affectedIds || []);
   if (snapshot.kind === 'links') {
@@ -2068,8 +2070,50 @@ function undoMerge(snapshot) {
     if (snapshot.previousCurrent === snapshot.fromName && state.currentPromptCategory === snapshot.toName) state.currentPromptCategory = snapshot.fromName;
     state.promptCategories = restoreName(state.promptCategories, snapshot.fromName, snapshot.sourceIndex);
   }
+  if (quiet) return;
   save();
   notifyContentChanged(snapshot.kind === 'links' ? 'project-merge-undo' : 'prompt-category-merge-undo');
+}
+
+// いくつかを1つにまとめる・空のものを消す。保存は最後に1回だけ。返り値を undoOrganize に渡せば元に戻せる
+function mergeCategories(kind, fromNames, toName) {
+  const target = String(toName || '').trim();
+  const names = organizerConfig[kind].names();
+  const from = [...new Set(fromNames)].filter(n => n !== target && names.includes(n));
+  if (!target || !from.length) return null;
+  const created = !names.includes(target);
+  const merges = from.map(n => performMerge(kind, n, target, { quiet: true }));
+  save();
+  notifyContentChanged(kind === 'links' ? 'project-merge' : 'prompt-category-merge');
+  return { type: 'merge', kind, toName: target, created, merges, moved: merges.reduce((n, m) => n + m.affectedIds.length, 0) };
+}
+function deleteEmptyCategories(kind, names) {
+  const key = kind === 'links' ? 'projects' : 'promptCategories';
+  const removed = [...new Set(names)].filter(n => state[key].includes(n) && organizerConfig[kind].count(n) === 0)
+    .map(name => ({ name, index: state[key].indexOf(name), color: kind === 'links' ? state.projectColors[name] : undefined }))
+    .sort((a, b) => a.index - b.index);
+  if (!removed.length) return null;
+  const gone = new Set(removed.map(r => r.name));
+  state[key] = state[key].filter(n => !gone.has(n));
+  if (!state[key].length) state[key] = ['未分類'];
+  if (kind === 'links') gone.forEach(n => { delete state.projectColors[n]; });
+  save();
+  notifyContentChanged(kind === 'links' ? 'project-delete-empty' : 'prompt-category-delete-empty');
+  return { type: 'delete', kind, removed };
+}
+function undoOrganize(done) {
+  if (!done) return;
+  const key = done.kind === 'links' ? 'projects' : 'promptCategories';
+  if (done.type === 'merge') {
+    done.merges.slice().reverse().forEach(m => undoMerge(m, { quiet: true }));
+    // まとめるときに作った名前は、空に戻ったら一緒に片づける
+    if (done.created && organizerConfig[done.kind].count(done.toName) === 0) state[key] = state[key].filter(n => n !== done.toName);
+  } else done.removed.forEach(r => {
+    state[key] = restoreName(state[key], r.name, r.index);
+    if (r.color) state.projectColors[r.name] = r.color;
+  });
+  save();
+  notifyContentChanged('organize-undo');
 }
 
 function deleteEmptyCategory(kind, name) {

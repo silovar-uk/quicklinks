@@ -63,7 +63,7 @@ function orgHtml(kind = 'links') {
   const list = c.names().map(n => [n, c.count(n)]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
   const canDrag = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
   const label = c.label;
-  return `<div class="org-head" id="organizer"><b>${escapeHtml(label)}を整理</b><span>${list.length}個${canDrag ? `・つかんで別の${escapeHtml(label)}へ重ねると統合` : ''}</span><button class="btn" type="button" data-org-done>完了</button></div>` +
+  return `<div class="org-head" id="organizer"><b>${escapeHtml(label)}を整理</b><span>${list.length}個${canDrag ? `・つかんで別の${escapeHtml(label)}へ重ねると統合` : ''}</span><div class="m-row"><button class="btn" type="button" data-org-done>完了</button><button class="btn" type="button" data-tidy-open="${kind}">まとめて整理</button></div></div>` +
     list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
 }
 function renderRail() {
@@ -697,6 +697,7 @@ function renderManage() {
   if (el.dataset.built !== '1') {
     el.dataset.built = '1';
     el.innerHTML = `<h2>管理</h2>
+      <div class="m-sec" id="tidy"></div>
       <div class="m-sec" id="manageSync"></div>
       <div class="m-sec" id="care"></div>
       <div class="m-sec"><h3>データ</h3><p>JSONで書き出し・読み込みができます。形式はこれまでと同じです。</p>
@@ -767,9 +768,156 @@ function renderManage() {
       toast('リセットしました');
     });
   }
+  renderTidy();
   renderCare();
   window.dispatchEvent(new CustomEvent('quicklinks-sync-meta'));
 }
+
+/* ============ 分類の整理(管理の#tidy)。空のものを消す・似た名前と小さいものを1つにまとめる ============ */
+const TIDY = { kind: 'links', sort: 'few', all: false, picked: new Set(), keep: new Set(), last: null };
+const TIDY_FIRST = 8;
+const tidyMovable = n => n !== '未分類' && !n.startsWith('復元待ち'); // この2つはアプリが使う名前なので、まとめる元にしない
+// 中身を思い出せるように、いちばん新しい1件の題名を添える
+function tidyPeeks(kind) {
+  const m = new Map();
+  const put = (name, title, at) => { const cur = m.get(name); if (!cur || at > cur.at) m.set(name, { title, at }); };
+  if (kind === 'links') state.items.forEach(i => { if (!i.archived) put(i.projectName || '未分類', i.title, timeValue(i.addedAt)); });
+  else state.promptMemos.forEach(p => put(p.categoryName || '未分類', p.title, timeValue(p.updatedAt)));
+  return m;
+}
+function tidyData() {
+  const c = organizerConfig[TIDY.kind];
+  const names = c.names(), counts = new Map(names.map(n => [n, 0]));
+  (TIDY.kind === 'links' ? state.items.filter(i => !i.archived).map(i => i.projectName) : state.promptMemos.map(p => p.categoryName))
+    .forEach(n => counts.set(n || '未分類', (counts.get(n || '未分類') || 0) + 1));
+  const byName = (a, b) => a.localeCompare(b, 'ja');
+  const empty = names.filter(n => n !== '未分類' && !counts.get(n)).sort(byName);
+  const rows = names.filter(n => counts.get(n) && tidyMovable(n)).sort((a, b) =>
+    (TIDY.sort === 'few' ? counts.get(a) - counts.get(b) : TIDY.sort === 'many' ? counts.get(b) - counts.get(a) : 0) || byName(a, b));
+  const similar = similarPairs(TIDY.kind).map(g => g.filter(n => counts.get(n) && tidyMovable(n))).filter(g => g.length > 1);
+  return { c, names, counts, empty, rows, similar };
+}
+function renderTidy() {
+  const el = $('tidy');
+  if (!el || $('manage').hidden) return;
+  const { c, counts, empty, rows, similar } = tidyData();
+  // ほかの端末との同期などで消えた名前は、選択からも外す
+  TIDY.picked.forEach(n => { if (!rows.includes(n)) TIDY.picked.delete(n); });
+  TIDY.keep.forEach(n => { if (!empty.includes(n)) TIDY.keep.delete(n); });
+  const peeks = tidyPeeks(TIDY.kind);
+  const cut = !TIDY.all && rows.length > TIDY_FIRST + 2;
+  const shown = cut ? rows.filter((n, i) => i < TIDY_FIRST || TIDY.picked.has(n)) : rows;
+  const drop = empty.length - TIDY.keep.size;
+  const kindBtn = (k, label) => `<button type="button" id="tidyKind-${k}" data-tidy-kind="${k}" aria-pressed="${TIDY.kind === k}">${label}<span class="n">${organizerConfig[k].names().length}</span></button>`;
+  el.innerHTML = `<h3>分類の整理</h3>
+    <div class="tidy-seg" role="group" aria-label="整理する分類">${kindBtn('links', 'リンクの引き出し')}${kindBtn('prompts', 'プロンプトのカテゴリ')}</div>
+    ${TIDY.last ? `<div class="tidy-done"><span>${escapeHtml(TIDY.last.text)}</span><button class="btn" type="button" data-tidy-undo>元に戻す</button></div>` : ''}
+    ${empty.length ? `<div class="tidy-box"><h4>空の${c.label} <span class="n">${empty.length}個</span></h4>
+      <p>中身は0件です。残したいものは、押すと外れます。</p>
+      <div class="tidy-chips">${empty.map((n, i) => `<button type="button" id="tidyEmpty-${i}" data-tidy-empty="${escapeHtml(n)}" aria-pressed="${!TIDY.keep.has(n)}">${escapeHtml(n)}</button>`).join('')}</div>
+      <button class="btn danger tidy-main" type="button" data-tidy-delete ${drop ? '' : 'disabled'}>${drop ? `空の${drop}個を削除` : '削除するものがありません'}</button></div>` : ''}
+    ${similar.length ? `<div class="tidy-box"><h4>名前がほぼ同じ</h4>${similar.map((g, i) => `<div class="tidy-pair"><span>${g.map(n => `<b>${escapeHtml(n)}</b> ${counts.get(n)}件`).join('<i>と</i>')}</span><button class="btn" type="button" data-tidy-pair="${i}">まとめる</button></div>`).join('')}</div>` : ''}
+    <div class="tidy-box"><div class="tidy-head"><h4>まとめる</h4><select id="tidySort" aria-label="並び順">${[['few', '件数が少ない順'], ['many', '件数が多い順'], ['name', '名前順']].map(([v, x]) => `<option value="${v}" ${TIDY.sort === v ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      ${rows.length ? `<p>まとめたい${c.label}を選んでください。</p>
+      <div class="tidy-list">${shown.map(n => `<div class="tidy-row"><label><input type="checkbox" data-tidy-pick="${escapeHtml(n)}" ${TIDY.picked.has(n) ? 'checked' : ''}>${TIDY.kind === 'links' ? dot(n) : ''}<span class="tidy-name"><b>${escapeHtml(n)}</b><small>${escapeHtml(peeks.get(n)?.title || '')}</small></span><span class="n">${counts.get(n).toLocaleString()}件</span></label><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${TIDY.kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('')}</div>
+      ${cut ? `<button class="btn" type="button" data-tidy-all>残り${rows.length - shown.length}個も表示</button>` : ''}
+      <div class="tidy-bar" id="tidyBar"></div>` : `<p>まとめられる${c.label}はまだありません。</p>`}
+    </div>`;
+  renderTidyBar();
+}
+function renderTidyBar() {
+  const bar = $('tidyBar');
+  if (!bar) return;
+  const n = TIDY.picked.size;
+  bar.hidden = !n;
+  bar.innerHTML = n ? `<button class="btn" type="button" data-tidy-clear>選択を解除</button><button class="btn primary" type="button" data-tidy-merge>${n === 1 ? 'ほかへまとめる' : `${n}個を1つにまとめる`}</button>` : '';
+}
+function tidyFinish(done, text) {
+  if (!done) return;
+  TIDY.picked.clear();
+  TIDY.last = { done, text };
+  render();
+  toast(text, { action: { label: '元に戻す', fn: () => tidyUndo(done) }, ms: 8000 });
+}
+function tidyUndo(done) {
+  if (!TIDY.last || TIDY.last.done !== done) return; // 画面の「元に戻す」と二重に戻さない
+  TIDY.last = null;
+  undoOrganize(done);
+  render();
+  toast('元に戻しました');
+}
+// 残す名前を選ぶ。選んだものの中から・ほかの既存の名前・新しい名前の3通り
+function openTidyMerge(picked) {
+  const kind = TIDY.kind, { c, names, counts } = tidyData();
+  const from = picked.filter(n => names.includes(n)).sort((a, b) => counts.get(b) - counts.get(a));
+  if (!from.length) return;
+  const others = names.filter(n => !from.includes(n)).sort((a, b) => a.localeCompare(b, 'ja'));
+  const many = from.length > 1;
+  if (!many && !others.length) { toast(`まとめる先の${c.label}がありません`); return; }
+  $('actionTitle').textContent = many ? 'どの名前にまとめる？' : `「${from[0]}」をどこへまとめる？`;
+  const radio = (value, body, on) => `<label class="tidy-to"><input type="radio" name="tidyTo" value="${value}" ${on ? 'checked' : ''}>${body}</label>`;
+  $('actionMenu').innerHTML = `<div class="tidy-sheet">
+    ${many ? from.map((n, i) => radio(i, `<b>${escapeHtml(n)}</b><span class="n">${counts.get(n).toLocaleString()}件</span>`, i === 0)).join('') : ''}
+    ${others.length ? radio('other', `<span>ほかの${c.label}</span>`, !many) + `<select id="tidyOther" class="inp" aria-label="ほかの${c.label}"><option value="">選んでください</option>${others.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}（${counts.get(n)}件）</option>`).join('')}</select>` : ''}
+    ${many ? radio('new', '<span>新しい名前をつける</span>', false) + '<input id="tidyNew" class="inp" type="text" autocomplete="off" aria-label="新しい名前" placeholder="新しい名前">' : ''}
+    <div id="tidyPreview" class="tidy-preview" aria-live="polite"></div>
+    <button class="btn primary" type="button" id="tidyGo"></button></div>`;
+  const box = $('actionMenu'), go = $('tidyGo'), other = $('tidyOther'), fresh = $('tidyNew');
+  const mode = () => box.querySelector('[name="tidyTo"]:checked')?.value;
+  const newName = () => { const raw = normalizeSpaces(fresh.value).slice(0, 40); return raw ? resolveTagName(kind, raw) : ''; }; // 書き方だけ違う名前がすでにあれば、そちらを使う
+  const target = () => { const m = mode(); return m === 'other' ? other.value : m === 'new' ? newName() : from[Number(m)]; };
+  const update = () => {
+    const m = mode(), to = target();
+    if (other) other.hidden = m !== 'other';
+    if (fresh) fresh.hidden = m !== 'new';
+    const gone = from.filter(n => n !== to), moved = gone.reduce((s, n) => s + counts.get(n), 0);
+    go.disabled = !to;
+    go.textContent = to ? `「${to}」にまとめる` : 'まとめる先を選んでください';
+    $('tidyPreview').innerHTML = to ? `<b>${escapeHtml(to)}</b> が ${((counts.get(to) || 0) + moved).toLocaleString()}件になります。<br>${gone.map(n => `「${escapeHtml(n)}」`).join('')}は名前だけなくなり、中身は残ります。` : '';
+  };
+  box.querySelectorAll('[name="tidyTo"]').forEach(r => r.addEventListener('change', () => { update(); if (mode() === 'new') fresh.focus(); }));
+  other?.addEventListener('change', update);
+  fresh?.addEventListener('input', update);
+  go.addEventListener('click', () => {
+    const to = target();
+    if (!to) return;
+    closeSheet($('actionSheet'));
+    const done = mergeCategories(kind, from, to);
+    if (done) tidyFinish(done, `${done.merges.length}個を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）`);
+  });
+  update();
+  showSheet($('actionSheet'));
+}
+function openTidy(kind) {
+  if (TIDY.kind !== kind) { TIDY.picked.clear(); TIDY.keep.clear(); }
+  TIDY.kind = kind;
+  U.organize = false; U.query = ''; U.active = -1;
+  closeSheet($('catSheet'));
+  if (U.view === 'manage') render(); else switchView('manage');
+  $('tidy').scrollIntoView({ block: 'start' });
+}
+document.addEventListener('change', e => {
+  if (e.target.id === 'tidySort') { TIDY.sort = e.target.value; renderTidy(); $('tidySort').focus({ preventScroll: true }); return; }
+  const pick = e.target.closest?.('[data-tidy-pick]');
+  if (!pick) return;
+  if (pick.checked) TIDY.picked.add(pick.dataset.tidyPick); else TIDY.picked.delete(pick.dataset.tidyPick);
+  renderTidyBar();
+});
+document.addEventListener('click', e => {
+  const open = e.target.closest('[data-tidy-open]');
+  if (open) { openTidy(open.dataset.tidyOpen); return; }
+  const b = e.target.closest('#tidy button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tidyKind) { if (d.tidyKind !== TIDY.kind) { Object.assign(TIDY, { kind: d.tidyKind, all: false }); TIDY.picked.clear(); TIDY.keep.clear(); renderTidy(); $('tidyKind-' + TIDY.kind).focus({ preventScroll: true }); } }
+  else if ('tidyEmpty' in d) { if (!TIDY.keep.delete(d.tidyEmpty)) TIDY.keep.add(d.tidyEmpty); const id = b.id; renderTidy(); $(id)?.focus({ preventScroll: true }); }
+  else if ('tidyDelete' in d) { const done = deleteEmptyCategories(TIDY.kind, tidyData().empty.filter(n => !TIDY.keep.has(n))); if (done) tidyFinish(done, `空の${organizerConfig[TIDY.kind].label}を${done.removed.length}個削除しました`); }
+  else if ('tidyPair' in d) openTidyMerge(tidyData().similar[Number(d.tidyPair)] || []);
+  else if ('tidyAll' in d) { TIDY.all = true; renderTidy(); }
+  else if ('tidyClear' in d) { TIDY.picked.clear(); renderTidy(); }
+  else if ('tidyMerge' in d) openTidyMerge([...TIDY.picked]);
+  else if ('tidyUndo' in d && TIDY.last) tidyUndo(TIDY.last.done);
+});
 
 /* ============ 情報の手入れ(管理の#care。計画書7章) ============ */
 const CARE = { running: false, pauseRequested: false, log: [] };
