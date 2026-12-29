@@ -266,7 +266,7 @@ const checks = [
   }),
   check('P3', '引き出しを開いているときは、その引き出しが先頭に来る', async b => {
     const { page, context } = await open(b, SE);
-    await page.locator('#chips [data-drawer="まなび"]').click();
+    await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-drawer="まなび"]').click();
     await openHand(page); await page.locator('#mSearchInput').fill(NEW_URL('current'));
     assert.equal(await page.locator('.hand-drawers [data-url-save-to]').first().getAttribute('data-url-save-to'), 'まなび'); await context.close();
   }),

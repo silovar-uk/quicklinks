@@ -77,7 +77,7 @@ async function scenario(name, engine, width) {
       assert.equal(await page.locator('#lib .ql-thought-item').count(),1,name+': desktop tag search');
     }
 
-    // Reader acceptance: long body, all appends, disclosure, density, and safe focus return.
+    // Reader acceptance: long body, all appends, disclosure, and safe focus return.
     if(width>=900) await page.locator('#searchInput').fill('');
     const longBody = '長文の読み返しを確認する。\n'+('思考の内容と背景を確認するための長い文章。\n'.repeat(180))+'末尾の確認';
     await page.locator('#ql-add-thought:visible, #ql-thought-fab:visible').click();
@@ -117,8 +117,7 @@ async function scenario(name, engine, width) {
     const short=page.locator('#lib .ql-thought-item').filter({hasText:'タグなしのメモ'});
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('#lib .ql-thought-item')).some(x=>x.textContent.includes('タグなしのメモ')&&x.querySelector('.ql-expand').hidden));
     assert.equal(await short.locator('.ql-expand').isHidden(),true);
-    await page.locator('#ql-density').click();
-    assert.equal(await page.locator('#ql-density').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#ql-density').count(),0,'density switch is removed');
     assert.deepEqual(errors,[],name+': no runtime errors');
     await page.screenshot({path:'visual-qa/thought-tags-'+name+'-'+width+'.png',fullPage:true});
     console.log('Thought tags UI: PASS '+name+' '+width);

@@ -5,6 +5,7 @@ globalThis.SaveGuard = (() => {
   const read = () => { try { const x = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(x) ? x.filter(e => e && /^https?:\/\//.test(e.url)) : []; } catch { return []; } };
   const write = list => { try { if (list.length) localStorage.setItem(KEY, JSON.stringify(list.slice(-50))); else localStorage.removeItem(KEY); return true; } catch { return false; } };
   const same = (a, b) => canonicalUrl(a) === canonicalUrl(b);
+  const startedAt = new Date().toISOString(); // この画面を開いた時刻。これより後の控えは、いま保存している途中のもの
   let failed = false;
 
   function begin(url, name) {
@@ -33,7 +34,7 @@ globalThis.SaveGuard = (() => {
   }
   function showUnfinished() {
     settle();
-    const n = read().filter(e => !findDuplicate(e.url)).length;
+    const n = read().filter(e => !(e.at >= startedAt) && !findDuplicate(e.url)).length;
     if (n) bar(`<b>保存が終わっていないリンクが${n}件あります。</b>
       <div class="m-row"><button class="btn primary" type="button" data-save-find>確認する</button><button class="btn" type="button" data-save-later>あとで</button></div>`);
   }

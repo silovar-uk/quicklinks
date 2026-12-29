@@ -11,8 +11,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261229-tidy-2">
-<link rel="stylesheet" href="./thoughts.css?v=20261227-density-1">
+<link rel="stylesheet" href="./app.css?v=20261229-drawer-filter-1">
+<link rel="stylesheet" href="./thoughts.css?v=20261229-drawer-filter-1">
 </head>
 <body>
 <div id="app">
@@ -31,14 +31,17 @@
     <div class="top-actions">
       <button id="syncButton" class="pill" type="button" data-state="ok" aria-label="同期"><span class="sync-dot" aria-hidden="true"></span><span id="syncLabel">同期</span></button>
       <button id="addButton" class="btn primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>保存</button>
-      <button id="manageButton" class="icon-btn" type="button" aria-label="管理"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+      <button id="manageButton" class="icon-btn" type="button" aria-label="管理"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.1L10.6 2.5L13.4 2.5L13.7 5.1L15.7 5.9L17.7 4.3L19.7 6.3L18.1 8.3L18.9 10.3L21.5 10.6L21.5 13.4L18.9 13.7L18.1 15.7L19.7 17.7L17.7 19.7L15.7 18.1L13.7 18.9L13.4 21.5L10.6 21.5L10.3 18.9L8.3 18.1L6.3 19.7L4.3 17.7L5.9 15.7L5.1 13.7L2.5 13.4L2.5 10.6L5.1 10.3L5.9 8.3L4.3 6.3L6.3 4.3L8.3 5.9Z"/><circle cx="12" cy="12" r="2.9"/></svg></button>
     </div>
   </header>
 
   <div class="desk" id="desk">
     <nav id="rail" aria-label="引き出し"></nav>
     <main id="center">
-      <div class="chips" id="chips" role="group" aria-label="引き出し"></div>
+      <div class="drawer-bar" id="drawerBar">
+        <button class="drawer-open" type="button" id="drawerOpen" aria-haspopup="dialog" aria-controls="drawerSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M10 8h4M10 16h4"/></svg><b id="drawerName">ぜんぶ</b><span class="n" id="drawerCount"></span><span class="drawer-hint">引き出しで絞る</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <button class="drawer-clear" type="button" id="drawerClear" aria-label="絞り込みをやめて、ぜんぶに戻す" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button>
+      </div>
       <section id="deck" class="deck" aria-labelledby="deckTitle">
         <div class="deck-head">
           <h2 id="deckTitle">めくる</h2>
@@ -199,8 +202,19 @@
   <div id="mResults" class="list1"></div>
 </dialog>
 
+<dialog id="drawerSheet" class="bottom" aria-labelledby="drawerSheetTitle">
+  <div class="sheet-head"><h2 id="drawerSheetTitle" tabindex="-1" autofocus>引き出しで絞る</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="tags" id="dMoods" role="group" aria-label="まとめて見る"></div>
+    <input id="dFind" class="inp tagpick-input" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="引き出しを名前で探す" aria-label="引き出しを名前で探す" aria-controls="dTags">
+    <div class="tags" id="dTags" role="group" aria-label="引き出し"></div>
+    <p class="drawer-none" id="dNone" role="status" hidden>その名前の引き出しはありません。</p>
+  </div>
+  <div class="sheet-foot"><label class="drawer-sort">並び順<select id="dSort"></select></label><button class="btn" type="button" data-org-open>引き出しを整理</button></div>
+</dialog>
+
 <dialog id="catSheet" class="bottom" aria-labelledby="catSheetTitle">
-  <div class="sheet-head"><h2 id="catSheetTitle" tabindex="-1" autofocus>引き出しと並び順</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
+  <div class="sheet-head"><h2 id="catSheetTitle" tabindex="-1" autofocus>引き出しを整理</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
   <div class="menu" id="catMenu"></div>
 </dialog>
 
@@ -208,11 +222,11 @@
 
 <!-- 一覧を読み終えてから、library-store.js が下を順に動かす -->
 <script type="text/plain" data-boot src="./core.js?v=20261229-tidy-2"></script>
-<script type="text/plain" data-boot src="./save-guard.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./ui.js?v=20261229-tidy-2"></script>
+<script type="text/plain" data-boot src="./save-guard.js?v=20261229-drawer-filter-1"></script>
+<script type="text/plain" data-boot src="./ui.js?v=20261229-drawer-filter-1"></script>
 <script type="text/plain" data-boot src="./backup-store.js?v=20261227-library-1"></script>
 <script type="text/plain" data-boot src="./sync.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./thoughts.js?v=20261227-library-1"></script>
+<script type="text/plain" data-boot src="./thoughts.js?v=20261229-drawer-filter-1"></script>
 <script type="text/plain" data-boot src="./json-import.js?v=20261227-library-1"></script>
 <script src="./library-store.js?v=20261227-library-1"></script>
 </body>

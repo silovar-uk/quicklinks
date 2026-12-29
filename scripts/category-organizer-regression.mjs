@@ -146,9 +146,9 @@ async function testMobile(browser) {
 
   try {
     await seed(page);
-    await page.locator('#chips [data-drawer="…"]').click();
+    await page.locator('#drawerOpen').click();
+    await page.locator('#drawerSheet [data-org-open]').click();
     await page.locator('#catSheet[open]').waitFor();
-    await page.locator('#catMenu [data-org-open]').click();
     await page.locator('#catMenu #organizer').waitFor({ state: 'visible' });
 
     const mobileDragHandles = page.locator('#catMenu .org-drag');

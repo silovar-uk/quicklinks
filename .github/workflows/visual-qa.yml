@@ -114,6 +114,7 @@ jobs:
           node scripts/lighter-regression.mjs
           node scripts/library-store-regression.mjs
           node scripts/suggest-qa.mjs
+          node scripts/drawer-filter-qa.mjs
 
       - name: Run thoughts-to-tasks acceptance QA
         env:

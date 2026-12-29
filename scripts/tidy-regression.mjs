@@ -32,7 +32,7 @@ try {
     const white = async sel => assert.deepEqual(await page.locator(sel).evaluate(b => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color]), ['rgb(180, 35, 44)', 'rgb(255, 255, 255)'], sel);
     const before = await data();
 
-    if (device === 'mobile') { await page.locator('#chips [data-drawer="…"]').click(); await page.locator('[data-org-open]').click(); await page.locator('#catMenu [data-tidy-open]').click(); }
+    if (device === 'mobile') { await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-org-open]').click(); await page.locator('#catMenu [data-tidy-open]').click(); }
     else await page.locator('[data-rail="manage"]').click();
     await page.locator('#tidy h3').waitFor();
     assert.ok(await page.evaluate(() => document.querySelector('#tidy').compareDocumentPosition(document.querySelector('#manageSync')) & 4), '管理のいちばん上にある');

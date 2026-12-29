@@ -46,7 +46,7 @@ try {
     await page.evaluate(() => render()); assert.equal(await shown(page), second, '描き直すと縮む');
     while (await page.locator('[data-list-more]').count()) await page.locator('[data-list-more]').click();
     assert.equal(await shown(page), 400, '最後まで見られない');
-    await page.locator('#chips [data-drawer="しごと"]').click(); assert.equal(await shown(page), 60); assert.match(await page.locator('#libCount').innerText(), /^200件/);
+    await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-drawer="しごと"]').click(); assert.equal(await shown(page), 60); assert.match(await page.locator('#libCount').innerText(), /^200件/);
     await page.locator('#searchOpen').click(); await page.locator('#mSearchInput').fill('記事399'); await page.locator('#mResults [data-id="l399"]').waitFor();
     assert.deepEqual(errors, []); await context.close(); console.log('PASS スマホの一覧'); }
   { const { context, page, errors } = await open();
