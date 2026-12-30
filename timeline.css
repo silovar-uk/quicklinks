@@ -46,13 +46,40 @@
 .card-end{border-radius:6px;border-color:var(--line2)}
 .card-meta .src{color:var(--ink)}
 .card-reason.hot{color:var(--accent)}
-.ql-thought-card .ql-read{background:transparent;border-color:var(--line2);color:var(--ink2)}
 .ql-filter-panel{border-top:0}
 .ql-thought-card .ql-preview-count{display:none}
-.ql-thought-card .ql-preview-tools{justify-content:flex-end}
 /* 保存と「残す」は上の帯と一覧の欄にあるので、束の上の2つは控えめに */
 .ql-save-entry .btn{background:transparent;border-color:transparent;color:var(--ink2);font-weight:600}
 .ql-save-entry .btn:hover{background:var(--well)}
+
+/* 思ったことは、自分から出た言葉。白いリンクの中で、黒に近い地と大きな字で見せる */
+#deckTrack .ql-thought-card{min-width:0;--night:#0b181f;background:var(--night);border-color:var(--night);color:#fff}
+#deckTrack .ql-thought-card.is-current{border-color:var(--night);box-shadow:0 4px 0 var(--key)}
+.ql-thought-card .card-meta{flex-wrap:nowrap;gap:8px;color:#b9cad2;white-space:nowrap}
+.ql-thought-card .card-meta svg{flex:none;width:18px;height:18px;color:var(--key);stroke-width:2.2}
+.ql-thought-card .card-meta .src{color:var(--key);font-size:13px}
+.ql-thought-card .card-reason{color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ql-thought-card .card-meta :is(.src,.mood){flex:none}
+.ql-thought-card .card-meta .mood{margin-left:auto;padding:0 6px;border-radius:2px;background:#2d5569;color:#fff}
+.ql-thought-card .ql-deck-read-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;color:#fff}
+.ql-thought-card .ql-preview-body{color:#fff;font-weight:700;letter-spacing:.01em;-webkit-line-clamp:var(--lines)}
+.ql-thought-card:is(.is-short,.is-mid) .ql-preview-body{text-wrap:balance}
+.ql-thought-card.is-short .ql-preview-body{--lines:3;font-size:25px;line-height:1.45}
+.ql-thought-card.is-mid .ql-preview-body{--lines:4;font-size:19px;line-height:1.55}
+.ql-thought-card.is-long .ql-preview-body{--lines:3;font-size:17px;line-height:1.6;font-weight:600}
+/* 全部見えているときは、読むボタンを出さない(本文を押せば開く) */
+.ql-thought-card:not(.ql-is-clipped):not([data-has-history="true"]) .ql-preview-tools{display:none}
+.ql-thought-card .ql-read{min-height:28px;padding:2px 0;border:0;background:transparent;color:var(--key)}
+.ql-thought-card .ql-task-subtitle{color:#d7e2e7}
+.ql-thought-card .btn:not(.primary),.ql-thought-card:not(.is-current) .btn.primary{background:transparent;border-color:#5f7985;color:#fff}
+.ql-thought-card .btn.quiet{border-color:transparent}
+.ql-thought-card .btn:not(.primary):hover,.ql-thought-card:not(.is-current) .btn.primary:hover{background:#1f3a47}
+.ql-thought-card :focus-visible{outline-color:var(--key)}
+@media (max-width:899px){
+  .ql-thought-card.is-short .ql-preview-body{--lines:5;font-size:28px}
+  .ql-thought-card.is-mid .ql-preview-body{--lines:6;font-size:21px}
+  .ql-thought-card.is-long .ql-preview-body{--lines:5;font-size:18px}
+}
 
 /* ---------- 今、気にすること ---------- */
 .ql-now{padding:8px 12px;border:0;border-radius:6px;background:var(--well)}
