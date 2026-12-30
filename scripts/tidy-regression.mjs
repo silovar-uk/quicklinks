@@ -28,8 +28,8 @@ try {
     const data = () => page.evaluate(() => JSON.parse(JSON.stringify({ projects: state.projects, colors: state.projectColors, cats: state.promptCategories, of: Object.fromEntries(state.items.map(i => [i.id, i.projectName])) })));
     const shot = async name => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/tidy-${device}-${name}.png` }); };
     const pick = name => page.locator(`[data-tidy-pick="${name}"]`).check();
-    // 赤い地のボタンは白い文字
-    const white = async sel => assert.deepEqual(await page.locator(sel).evaluate(b => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color]), ['rgb(180, 35, 44)', 'rgb(255, 255, 255)'], sel);
+    // 黄色い地のボタンは濃い文字
+    const keyed = async sel => assert.deepEqual(await page.locator(sel).evaluate(b => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color]), ['rgb(255, 210, 61)', 'rgb(20, 38, 47)'], sel);
     const before = await data();
 
     if (device === 'mobile') { await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-org-open]').click(); await page.locator('#catMenu [data-tidy-open]').click(); }
@@ -67,7 +67,7 @@ try {
     assert.ok(await page.locator('#tidyGo').isDisabled(), '名前が空なら押せない');
     await page.locator('#tidyOther input').fill('くらし');
     await page.locator('#tidyOther .is-new').click();
-    await white('#tidyGo');
+    await keyed('#tidyGo');
     await shot('sheet');
     await page.locator('#tidyGo').click();
     d = await data();
@@ -87,7 +87,7 @@ try {
     await shot('found');
     await page.keyboard.press('Enter');
     assert.equal(await page.locator('#tidyOther .finder-chosen b').innerText(), '読みもの');
-    await white('#tidyGo');
+    await keyed('#tidyGo');
     await page.locator('#tidyGo').click();
     await page.waitForTimeout(600);
     await page.reload();
@@ -101,7 +101,7 @@ try {
     await page.locator('#bulkTarget input').fill('開');
     await shot('bulk');
     await page.locator('#bulkTarget [data-finder-name="開発"]').click();
-    await white('[data-bulk-apply]');
+    await keyed('[data-bulk-apply]');
     await page.locator('[data-bulk-apply]').click();
     assert.equal(Object.values((await data()).of).filter(x => x === '開発').length, 8);
     await page.evaluate(() => { U.query = ''; render(); });

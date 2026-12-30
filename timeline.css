@@ -1,0 +1,241 @@
+/* Quick Links の外枠と一覧。棚(濃い青)・引き出しの底(灰青)・紙(白)・見出し札(黄)の4つで組む。
+   黄色は「押す所」と「いま居る所」だけに使う。app.css・thoughts.css のあとに読み込む */
+
+/* ---------- 棚の本体:上の帯と左の引き出し ---------- */
+.topbar{background:var(--cab);border-bottom:0;color:var(--cabink)}
+.brand{font-family:var(--plate);font-size:18px;letter-spacing:0}
+.brand svg{color:var(--key)}
+.topbar .pill{background:transparent;border-color:rgba(255,255,255,.28);color:var(--cabink)}
+.topbar .pill:hover{border-color:rgba(255,255,255,.6)}
+.topbar .icon-btn{color:var(--cabink)}
+.topbar .search{border-color:transparent;border-radius:6px;color:var(--ink)}
+.topbar .search:focus-within{box-shadow:0 0 0 3px var(--key)}
+.topbar :focus-visible,#rail :focus-visible{outline-color:var(--key)}
+#searchInput:focus-visible{outline:0}
+.sync-dot{background:#5fd3a0}
+.pill[data-state="syncing"] .sync-dot{background:var(--key)}
+.pill[data-state="error"] .sync-dot{background:#ff8a80}
+
+#rail{border-right:0;padding-inline:0}
+.rail-label{padding-inline:18px;letter-spacing:0;color:var(--cabmuted)}
+.rail-item{height:34px;padding:0 14px 0 18px;border-radius:0;color:var(--cabink)}
+.rail-item svg,.rail-item .n{color:var(--cabmuted)}
+.rail-item .n,.org-row .n{font-family:var(--plate);font-size:13px}
+.rail-item:hover,.org-row:hover{background:rgba(255,255,255,.08)}
+.rail-item[aria-current="true"]{background:var(--key);color:var(--onkey);box-shadow:none;font-weight:700}
+.rail-item[aria-current="true"] :is(svg,.n){color:var(--onkey)}
+.rail-item[aria-current="true"] .dot{box-shadow:0 0 0 1.5px var(--onkey)}
+#rail .rail-item.is-drop-target{box-shadow:inset 0 0 0 2px var(--key)}
+.rail-sep{background:rgba(255,255,255,.18)}
+.org-head{margin-inline:8px;border-color:rgba(255,255,255,.18)}
+.org-head b{color:var(--cabink)}.org-head span{color:var(--cabmuted)}
+.org-row{margin-inline:8px;color:var(--cabink)}
+.org-row :is(.n,.org-drag,.org-more){color:var(--cabmuted)}
+.org-row.is-drop-target{background:var(--cab2)}
+
+/* ---------- めくる束:引き出しに立てたカード ---------- */
+.deck-head h2,.lib-head h2{font-size:16px;letter-spacing:0}
+.deck-count,.lib-head .n,.month .n,.drawer-open .n{font-family:var(--plate);font-size:13px}
+.kinds button{border-radius:6px;border-color:transparent;background:transparent;font-weight:600}
+.kinds button:hover{background:var(--well)}
+.kinds button[aria-pressed="true"]{background:var(--cab);border-color:var(--cab);color:#fff}
+.card{border-radius:6px;border-color:var(--line2)}
+.card.is-current{border-color:var(--cab);box-shadow:0 2px 0 var(--cab)}
+/* 押す色は、いまのカードだけ */
+.card:not(.is-current) .btn.primary{background:transparent;border-color:var(--line2)}
+.card-end{border-radius:6px;border-color:var(--line2)}
+.card-meta .src{color:var(--ink)}
+.card-reason.hot{color:var(--accent)}
+.ql-thought-card .ql-read{background:transparent;border-color:var(--line2);color:var(--ink2)}
+.ql-filter-panel{border-top:0}
+.ql-thought-card .ql-preview-count{display:none}
+.ql-thought-card .ql-preview-tools{justify-content:flex-end}
+/* 保存と「残す」は上の帯と一覧の欄にあるので、束の上の2つは控えめに */
+.ql-save-entry .btn{background:transparent;border-color:transparent;color:var(--ink2);font-weight:600}
+.ql-save-entry .btn:hover{background:var(--well)}
+
+/* ---------- 今、気にすること ---------- */
+.ql-now{padding:8px 12px;border:0;border-radius:6px;background:var(--well)}
+.ql-now-heading{margin-bottom:0}
+.ql-now-item{border-color:var(--line2);padding:0}
+.ql-task-check{min-width:44px;font-size:0;padding:0}
+.ql-task-check svg{width:22px;height:22px}
+.tick{opacity:0}
+.ql-task-check[aria-pressed="true"] rect,.ta[aria-pressed="true"] rect{fill:var(--cab);stroke:var(--cab)}
+.ql-task-check[aria-pressed="true"] .tick,.ta[aria-pressed="true"] .tick{opacity:1;stroke:#fff}
+@media (hover:hover){.ql-task-check:hover .tick{opacity:.45}.ql-task-check[aria-pressed="true"]:hover .tick{opacity:1}}
+
+/* ---------- 一覧の頭:タブ ---------- */
+.ql-list-toggle{position:relative;gap:0;padding:0;border:0;border-radius:0;background:transparent;align-self:stretch;margin-left:20px}
+.ql-list-toggle button{position:relative;padding:0 14px;border-radius:0;font-size:14px;font-weight:600;color:var(--muted)}
+.ql-list-toggle button:hover{color:var(--ink)}
+.ql-list-toggle button[aria-pressed="true"]{background:transparent;color:var(--ink);font-weight:700;box-shadow:inset 0 -4px 0 var(--cab)}
+/* 下線が、押したタブへ滑る */
+@supports (anchor-name:--a) and (left:anchor(--a left)){
+  .ql-list-toggle button[aria-pressed="true"]{box-shadow:none;anchor-name:--ql-tab}
+  .ql-list-toggle::after{content:"";position:absolute;position-anchor:--ql-tab;left:anchor(left);right:anchor(right);bottom:0;height:4px;background:var(--cab);transition:left .24s cubic-bezier(.2,.8,.2,1),right .24s cubic-bezier(.2,.8,.2,1)}
+}
+.lib-head select{margin-left:auto;border-color:transparent;background:transparent;font-weight:600;color:var(--ink2)}
+
+/* ---------- 1件 ---------- */
+.av{position:absolute;left:0;top:12px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--c,var(--cab));color:#fff;font-size:17px;font-weight:700;line-height:1}
+.av svg{width:20px;height:20px}
+.av-me{color:var(--key)}
+.item{display:block;padding:10px 0 4px 52px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}
+.item:hover{box-shadow:none;border-color:var(--line)}
+.item.is-active{background:var(--tint)}
+.item-main{padding:0;gap:4px;border-radius:4px;outline-offset:2px}
+.item-meta{font-size:13px;gap:0 10px}
+.item-meta .src{color:var(--ink)}
+.item-meta .mood{padding:0 6px;border-radius:2px;background:var(--sheet);color:var(--ink);font-size:12px;font-weight:600;line-height:18px}
+.item-box{display:flex;flex-direction:column;gap:3px;margin-top:2px;padding:10px 12px;border-radius:6px;background:var(--sheet);transition:box-shadow .14s ease}
+.item-main:hover .item-box{box-shadow:0 0 0 2px var(--cab)}
+.item-title{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.item-title.x-body{font-size:15px;font-weight:400}
+.item-url{font:12px/1.5 var(--font);opacity:1}
+.item-url-path{display:none}
+.item-foot{min-height:36px;padding:0;gap:4px}
+.item-foot .by{font-size:12px}
+.item-more,.item-fav{width:36px;height:34px;border:0;border-radius:50%;background:transparent;color:var(--muted);display:grid;place-items:center}
+.item-fav:hover,.item-more:hover{background:var(--well);color:var(--ink)}
+.item-fav[aria-pressed="true"]{color:var(--ink)}
+.item-fav[aria-pressed="true"] svg path{fill:var(--key)}
+.item-fav.is-popped svg{animation:pop .36s cubic-bezier(.2,1.5,.4,1)}
+@keyframes pop{0%{scale:.5;rotate:-30deg}100%{scale:1;rotate:0deg}}
+
+.ql-thought-item .ql-preview-body{font-size:16px;font-weight:400;line-height:1.7}
+.ql-thought-item .item-desc b{margin-right:8px;font-size:12px}
+.ql-preview-append{margin-top:4px;padding:7px 10px;border-radius:6px;background:var(--well)}
+.ql-is-expanded .ql-preview-append{border-top:0;padding-top:7px}
+.ql-thought-item .ql-preview-tools{padding:4px 0 0}
+.ql-thought-item .ql-preview-count{display:none}
+/* 全部見えている短いものには、読むボタンを出さない(本文を押せば開く) */
+.ql-thought-item:not(.ql-is-clipped):not(.ql-is-expanded):not([data-has-history="true"]) .ql-preview-tools{display:none}
+.ql-thought-item :is(.ql-read,.ql-expand){border:0;background:transparent;color:var(--accent);padding:4px 10px 4px 0}
+.ql-thought-tags{padding:4px 0 0}
+.ql-thought-tag{background:transparent;border-color:var(--line2);border-radius:4px}
+.ql-task-line{padding:0;margin-left:-11px;font-size:14px}
+.ql-task-date{font-size:12px}
+.ql-task-alert{font-size:12px;color:var(--bad)}
+
+/* 操作の列 */
+.ta{min-height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.ta b{font-size:17px;line-height:1;width:18px;text-align:center}
+.ta:hover{background:var(--well);color:var(--ink)}
+.ta[aria-pressed="true"]{color:var(--ink)}
+.ta svg .tick{opacity:0}
+.ql-thought-foot{flex-wrap:nowrap;justify-content:space-between;max-width:440px;margin-left:-8px;gap:0}
+.ta-menu{margin:0;padding:4px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink);box-shadow:0 10px 28px rgba(12,30,40,.22)}
+.ta-menu button{display:block;width:100%;min-height:40px;padding:0 14px;border:0;border-radius:4px;background:transparent;font-size:14px;text-align:left}
+.ta-menu button:hover{background:var(--tint)}
+.ta-menu .danger{color:var(--bad)}
+@supports (anchor-name:--a){
+  @media (min-width:900px){.ta-menu{position:fixed;inset:auto;position-area:bottom span-left;position-try-fallbacks:flip-block;min-width:180px}}
+}
+@supports not (anchor-name:--a){
+  @media (min-width:900px){.ta-menu{inset:auto 24px 24px auto;min-width:220px}}
+}
+
+/* ---------- 書く欄 ---------- */
+.ql-quick{position:relative;margin:0 16px;padding:12px 0 8px 52px;border-bottom:1px solid var(--line)}
+.ql-quick[hidden]{display:none}
+.ql-quick-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 10px}
+#ql-quick-input{grid-column:1/-1;width:100%;min-height:40px;max-height:280px;field-sizing:content;resize:none;padding:6px 0;border:0;outline:0;background:transparent;font-size:18px;line-height:1.55}
+#ql-quick-input::placeholder{color:var(--muted)}
+.ql-quick-tools{grid-column:1/-1;display:flex;align-items:center;gap:4px;margin-left:-8px}
+.ql-quick-tools .btn{margin-left:auto;height:36px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:700}
+.ql-quick-picked,.ql-quick-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.ql-quick-picked:empty,.ql-quick-tags[hidden]{display:none}
+.ql-quick:focus-within{border-color:var(--cab);box-shadow:0 1px 0 var(--cab)}
+
+/* ---------- 並べ方 ---------- */
+.month{margin:0;padding:18px 0 6px;font-size:14px;color:var(--ink);border-bottom:1px solid var(--line)}
+.grid{gap:0 28px}
+.group-head{color:var(--ink)}
+/* リンク名と日付の行の右端に操作を置き、1件を低くする(操作のほかに出すものがないとき) */
+@media (min-width:900px){
+  .item:has(>.item-foot>.by:empty):not(:has(>.item-foot>:is(.btn,.x-read))) .item-foot{position:absolute;top:3px;right:0}
+  .item:has(>.item-foot>.by:empty):not(:has(>.item-foot>:is(.btn,.x-read))) .item-meta{padding-right:80px}
+  .item{padding-block:8px}
+  .item>.av{top:10px}
+  .track{padding-bottom:8px}
+  .ql-thought-item{padding-bottom:2px}
+  .is-feed .month{padding-top:7px;padding-bottom:4px}
+  .deck .ql-save-entry{margin:0 4px 0 auto;gap:2px;flex-wrap:nowrap}
+  .deck .ql-save-entry:not([hidden])+.deck-nav{margin-left:0}
+  .ql-now{margin-top:10px}
+  .deck{padding-top:8px}
+  .is-notes .grid{grid-template-columns:minmax(0,1fr)}
+  #lib.is-notes,.ql-quick.is-notes{width:min(680px,calc(100% - 32px));margin-inline:auto;padding-inline:0}
+  .ql-quick.is-notes{padding-left:52px}
+  #lib.list1{max-width:792px}
+  /* 書き始めるまでは1行だけ */
+  .ql-quick{padding-block:4px}
+  .ql-quick .av{top:4px}
+  .ql-quick:not(.is-open):not(.has-text) .ql-quick-tools{position:absolute;right:0;top:6px}
+  .ql-quick:not(.is-open):not(.has-text) .ql-quick-main{padding-right:260px}
+}
+
+/* ---------- 触ったときの手ごたえ ---------- */
+.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button{transition:scale .12s ease}
+#ql-thought-fab{transition:opacity .16s ease,scale .16s ease,visibility .16s}
+:is(.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button):active:not([disabled]){scale:.95}
+.is-just-done .ql-task-check .tick{stroke-dasharray:14;animation:tick .28s .04s ease-out backwards}
+@keyframes tick{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
+.is-just-done .ql-task-done{animation:fadeDone .4s ease-out}
+@keyframes fadeDone{from{opacity:1}}
+.ta-menu:popover-open{animation:menuIn .14s ease-out}
+@keyframes menuIn{from{opacity:0;translate:0 -6px}}
+/* 下から出るシート。URLを貼る画面と検索は、キーボードと競合しないよう動かさない */
+dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thought-dialog)[open]{transition:translate .22s cubic-bezier(.2,.8,.2,1),opacity .16s ease}
+@starting-style{
+  dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,.ql-thought-dialog)[open]{translate:0 28px;opacity:0}
+  dialog#detailSheet[open]{translate:28px 0;opacity:0}
+}
+::view-transition{pointer-events:none}
+::view-transition-group(*){animation-duration:.26s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.18s}
+
+/* ---------- スマホ ---------- */
+@media (max-width:899px){
+  .seg{align-self:stretch;padding:0;gap:0;border-radius:0;background:transparent}
+  .seg button{height:auto;border-radius:0;color:var(--cabmuted);font-size:15px}
+  .seg button[aria-pressed="true"]{background:transparent;color:#fff;font-weight:700;box-shadow:inset 0 -4px 0 var(--key)}
+  .seg .n{font-family:var(--plate);font-size:13px;color:inherit}
+  .drawer-open,.drawer-clear:not([hidden]){border-color:transparent}
+  .deck{padding-bottom:10px}
+  .kinds{gap:0}
+  .kinds button{padding:0 9px}
+  .ql-now:not([hidden]){margin-top:10px}
+  .lib-head:has(.ql-list-toggle:not([hidden])){padding:6px 16px 0;min-height:0;gap:0 8px}
+  .lib-head .ql-list-toggle{order:5;flex:1 0 100%;margin:0;flex-wrap:nowrap}
+  .ql-list-toggle button{flex:1 1 auto;min-height:44px;padding:0 6px;font-size:14px}
+  .item-foot{min-height:44px}
+  .item-more,.item-fav{width:44px;height:44px}
+  .ta{min-height:44px;font-size:12px}
+  .ql-thought-item :is(.ql-read,.ql-expand){min-height:44px}
+  .ta-menu{inset:auto 12px calc(12px + env(safe-area-inset-bottom,0px));width:auto;padding:6px}
+  .ta-menu::backdrop{background:rgba(12,30,40,.5)}
+  .ta-menu button{min-height:52px;font-size:16px}
+  @keyframes menuIn{from{opacity:0;translate:0 28px}}
+  #ql-quick-input{font-size:18px!important}
+  .ql-quick-tools .btn{height:44px;padding:0 22px}
+  /* 書いているあいだは丸いボタンを引っ込める。欄が見えているだけのときは、小さくする */
+  body:has(.ql-quick:focus-within) #ql-thought-fab{visibility:hidden;opacity:0;scale:.8}
+  body.is-quick-seen #ql-thought-fab{padding:0}
+  body.is-quick-seen #ql-thought-fab span{display:none}
+  #bottomBar{background:var(--well);border-top:0}
+  #searchOpen{border-color:transparent}
+}
+@media (prefers-contrast:more){
+  :root{--line:#7f96a1;--line2:#5b7480;--muted:#334954}
+  .item-box,.card{outline:1px solid var(--ink)}
+}
+@media (prefers-reduced-motion:reduce){
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+}
+
+/* 白い紙が見えるよう、探す画面の地も引き出しの底の色にする */
+.search-sheet{background:var(--paper)}
+.search-sheet .sheet-head .x{padding:0;white-space:nowrap}
+.quick-sync-badge{flex:none;padding:0 8px;white-space:nowrap}

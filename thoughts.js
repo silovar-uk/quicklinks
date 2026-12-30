@@ -66,7 +66,24 @@
   let listMode = 'all', editId = null, appending = false, taskEditId = null;
   let editTags = [], showTagOptions = false, selectedTag = '';
 
-  let nowSection = null;
+  let nowSection = null, composer = null, justDone = '', menuSeq = 0;
+  const svg = (d,extra='') => '<svg viewBox="0 0 24 24" aria-hidden="true">'+extra+(d?'<path d="'+d+'"/>':'')+'</svg>';
+  const SVG = {
+    pen:svg('M5 19h4l10-10-4-4L5 15v4ZM13.5 6.5l4 4'),
+    reply:svg('M4 5h16v11h-9l-5 4v-4H4Z'),
+    check:svg('','<rect x="4" y="4" width="16" height="16" rx="2"/><path class="tick" d="m8 12.2 3 3 5-6"/>'),
+    clock:svg('M12 8v4.5l3 2','<circle cx="12" cy="12" r="8"/>'),
+    more:svg('','<circle class="f" cx="5" cy="12" r="1.5"/><circle class="f" cx="12" cy="12" r="1.5"/><circle class="f" cx="19" cy="12" r="1.5"/>')
+  };
+  const calm = () => typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 押した所から次の画面へ広げる。使えない環境では、すぐ切り替えるだけ
+  function morph(from, run, target) {
+    if (!from || typeof document.startViewTransition !== 'function' || document.visibilityState !== 'visible' || calm()) {run();return}
+    from.style.viewTransitionName='ql-morph';
+    const t=document.startViewTransition(()=>{from.style.viewTransitionName='';run();const el=target();if(el)el.style.viewTransitionName='ql-morph'});
+    t.ready.catch(()=>{});
+    t.finished.catch(()=>{}).finally(()=>{const el=target();if(el)el.style.viewTransitionName=''});
+  }
   let order = [], position = 0, orderKey = '', dirty = true;
 
   const persistNotes = () => {
@@ -120,8 +137,10 @@
   const toggleTask = id => {
     const n = findNote(id); if (!task(n)) return;
     const previous = n.task.status === 'done';
+    justDone = previous ? '' : id;
     update(id, old => ({...old, task:{...old.task,status:previous?'open':'done',
       completedAt:previous?null:new Date().toISOString()},updated:new Date().toISOString()}));
+    justDone = '';
     if (!previous && typeof toast === 'function') toast('完了しました', {
       action:{label:'元に戻す',fn:()=>toggleTask(id)},ms:5000
     });
@@ -135,7 +154,7 @@
     nowSection.innerHTML = '<div class="ql-now-heading"><b>今、気にすること <span class="n">' + pending.length +
       '</span></b><button class="btn quiet" type="button" data-ql-show-tasks>全部見る</button></div>' +
       '<div class="ql-now-items">' + top.map(n => '<div class="ql-now-item" data-thought-id="' + h(n.id) +
-      '"><button type="button" class="ql-task-check" data-thought-action="task-toggle" aria-label="完了にする">□</button>' +
+      '"><button type="button" class="ql-task-check" data-thought-action="task-toggle" aria-label="完了にする">'+SVG.check+'</button>' +
       '<button type="button" class="ql-now-main" data-thought-action="task-edit"><span>' + h(taskTitle(n)) +
       '</span>' + (reminderDue(n) ? '<small class="ql-task-alert">思い出す時刻です</small>' : dueText(n) ?
       '<small class="ql-task-date">' + h(dueText(n)) + '</small>' : '') +
@@ -382,8 +401,12 @@
     for(let el=trigger;el;el=el.parentElement){if(el.scrollHeight>el.clientHeight||el.scrollWidth>el.clientWidth)scroll.push([el,el.scrollTop,el.scrollLeft])}
     readerOrigin={id,trigger,root,scroll,x:window.scrollX,y:window.scrollY};
     readerId=id;renderReader(n);byId('ql-reader-status').textContent='';
-    d.showModal();byId('ql-reader-scroll').scrollTop=0;
-    byId('ql-reader-title').focus({preventScroll:true});updateReaderProgress();
+    if(d.open)return true;
+    morph(trigger?.closest?.('.ql-thought-item,.ql-thought-card'),()=>{
+      if(!d.open)d.showModal();
+      byId('ql-reader-scroll').scrollTop=0;
+      byId('ql-reader-title').focus({preventScroll:true});updateReaderProgress();
+    },()=>byId('ql-reader'));
     return true;
   }
   function readCurrentThought(){
@@ -481,26 +504,29 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
 
   function thoughtItemHtml(n) {
     const latest=Array.isArray(n.history)?n.history[n.history.length-1]:null;
-    const t=task(n);
-    return '<article class="item ql-thought-item'+(expandedThoughts.has(n.id)?' ql-is-expanded':'')+'" data-has-history="'+(historyOf(n).length>0)+'" data-thought-id="' + h(n.id) + '">' +
+    const t=task(n), done=t?.status==='done', adds=historyOf(n).length, menu='ql-menu-'+(++menuSeq);
+    const act=(name,icon,label,extra='')=>'<button class="ta" type="button" data-thought-action="'+name+'"'+extra+'>'+icon+'<span>'+label+'</span></button>';
+    return '<article class="item ql-thought-item'+(expandedThoughts.has(n.id)?' ql-is-expanded':'')+(justDone===n.id?' is-just-done':'')+'" data-has-history="'+(adds>0)+'" data-thought-id="' + h(n.id) + '">' +
+      '<span class="av av-me" aria-hidden="true">'+SVG.pen+'</span>' +
       '<div class="item-main ql-thought-open">' +
-      '<span class="item-meta"><span class="src">思ったこと</span><span>' + h(ago(n.created)) +
+      '<span class="item-meta"><span class="src">思ったこと</span><span title="'+h(dateLabel(n.created))+'">' + h(ago(n.created)) +
       '</span>' + (n.done?'<span>見返し終了</span>':'') + '</span>' +
-      '<div class="item-title clamp2 ql-preview-body">' + h(n.body) + '</div>' +
-      (latest?'<div class="item-desc clamp3 ql-preview-append">最新の追記：'+h(latest.text)+'</div>':'') +
+      '<div class="item-title clamp6 ql-preview-body">' + h(n.body) + '</div>' +
+      (latest?'<div class="item-desc clamp3 ql-preview-append"><b>追記</b>'+h(latest.text)+'</div>':'') +
       '</div>' + previewTools(n) + tagButtons(n) +
-      (t?'<div class="ql-task-line"><button type="button" class="ql-task-check" data-thought-action="task-toggle" aria-label="' +
-      (t.status==='done'?'タスクを再開':'タスクを完了')+'">' + (t.status==='done'?'☑':'□') +
-      '</button><span class="' + (t.status==='done'?'ql-task-done':'') + '">' + h(taskTitle(n)) + '</span>' +
+      (t?'<div class="ql-task-line"><button type="button" class="ql-task-check" aria-pressed="'+done+'" data-thought-action="task-toggle" aria-label="' +
+      (done?'タスクを再開':'タスクを完了')+'">' + SVG.check +
+      '</button><span class="' + (done?'ql-task-done':'') + '">' + h(taskTitle(n)) + '</span>' +
       (dueText(n)?'<span class="ql-task-date">'+h(dueText(n))+'</span>':'') +
       (reminderDue(n)?'<span class="ql-task-alert">リマインド</span>':'') + '</div>':'') +
-      '<div class="item-foot ql-thought-foot"><span class="by">' + h(dateLabel(n.created)) + '</span>' +
-      (t?'<button class="btn quiet" type="button" data-thought-action="task-edit">期限・通知</button>':
-      '<button class="btn quiet" type="button" data-thought-action="taskify">＋ やることにする</button>') +
-      '<button class="btn quiet" type="button" data-thought-action="edit">編集</button><button class="btn quiet" type="button" data-thought-action="append">追記</button>' +
-      (!t?'<button class="btn quiet" type="button" data-thought-action="toggle">' +
-      (n.done?'再表示':'見返し終了')+'</button>':'') +
-      '<button class="btn quiet" type="button" data-thought-action="delete" aria-label="削除">削除</button>' +
+      '<div class="item-foot ql-thought-foot">' +
+      act('append',SVG.reply,'追記'+(adds?' '+adds:'')) +
+      (t?act('task-edit',SVG.clock,'期限・通知'):act('taskify',SVG.check,'やること',' aria-label="やることにする"')) +
+      act('edit',SVG.pen,'編集') +
+      '<button class="ta ta-more" type="button" popovertarget="'+menu+'" style="anchor-name:--'+menu+'" aria-label="ほかの操作">'+SVG.more+'</button>' +
+      '<div class="ta-menu" id="'+menu+'" popover style="position-anchor:--'+menu+'">' +
+      (!t?'<button type="button" data-thought-action="toggle">'+(n.done?'また見返す':'見返し終了にする')+'</button>':'') +
+      '<button type="button" class="danger" data-thought-action="delete">削除</button></div>' +
       '</div></article>';
   }
 
@@ -509,6 +535,16 @@ function renderLibrary({U,state,itemHtml}) {
     renderNow();
     if (!root || !head) return;
     const normal = U.view === 'links' && U.drawer === 'ALL' && U.kind === 'all' && !U.query.trim();
+    // PCで1列の流れにするのは「思ったこと」と「やること」だけ。リンクが混ざる一覧は、多く見渡せる複数列のまま
+    root.classList?.toggle?.('is-feed', normal);
+    root.classList?.toggle?.('is-notes', normal && (listMode === 'thoughts' || listMode === 'tasks'));
+    if (composer) {
+      composer.hidden = !normal || listMode === 'links';
+      byId('ql-quick-input').placeholder = listMode === 'tasks' ? 'やることを書く' : 'いま、なに思った？';
+      composer.classList.toggle('is-notes', listMode !== 'all');
+      composer.classList.toggle('is-task-list', listMode === 'tasks');
+      syncComposer();
+    }
     const toolbar = byId('ql-list-toggle');
     if (toolbar) toolbar.hidden = !normal;
     if (U.query.trim()) selectedTag='';
@@ -652,6 +688,112 @@ function renderLibrary({U,state,itemHtml}) {
     byId('ql-thought-dialog').showModal();
     byId('ql-thought-input').focus();
   }
+  function newNote(body,tags,makeTask) {
+    return {id:'thought-'+Date.now()+'-'+Math.random().toString(36).slice(2),
+      body,tags:normalizeTags(tags),created:new Date().toISOString(),history:[],done:false,
+      ...(makeTask ? {task:{title:body.split('\n').find(Boolean).slice(0,100),status:'open',dueOn:null,remindAt:null,completedAt:null}} : {})};
+  }
+
+  /* ---------- 一覧の上の書く欄 ---------- */
+  const DRAFT_KEY = 'quicklinks-thought-draft-v1';
+  let quickTask = false, quickTagsOpen = false;
+  // 末尾に並べた「#名前」だけをタグにする。文の途中の # は本文のまま残す
+  function splitTags(text) {
+    const m = String(text).match(/^([\s\S]*?\S)((?:\s+[#＃][^\s#＃]+)+)\s*$/);
+    if (!m) return {body:String(text).trim(),tags:[]};
+    return {body:m[1].trim(),tags:normalizeTags(m[2].trim().split(/\s+/).map(x=>x.replace(/^[#＃]/,'')))};
+  }
+  function syncComposer() {
+    if (!composer) return;
+    const input=byId('ql-quick-input'), parsed=splitTags(input.value);
+    const asTask=quickTask||composer.classList.contains('is-task-list');
+    composer.classList.toggle('has-text',!!input.value.trim());
+    byId('ql-quick-save').disabled=!parsed.body;
+    byId('ql-quick-task').setAttribute('aria-pressed',String(asTask));
+    byId('ql-quick-tag').setAttribute('aria-expanded',String(quickTagsOpen));
+    byId('ql-quick-picked').innerHTML=parsed.tags.map(t=>'<span class="ql-thought-tag">#'+h(t)+'</span>').join('');
+    const list=byId('ql-quick-tags');
+    list.hidden=!quickTagsOpen;
+    if(quickTagsOpen){
+      const left=availableTags().filter(x=>!parsed.tags.some(t=>tagKey(t)===tagKey(x.tag))).slice(0,8);
+      list.innerHTML=left.length?left.map(x=>'<button type="button" class="ql-thought-tag" data-quick-tag="'+h(x.tag)+'">#'+h(x.tag)+'</button>').join(''):'<span class="ql-tag-empty">文の最後に「#名前」と書くとタグになります</span>';
+    }
+    if (!(typeof CSS!=='undefined'&&CSS.supports?.('field-sizing','content'))) {input.style.height='auto';input.style.height=Math.min(input.scrollHeight,280)+'px'}
+  }
+  function quickSave() {
+    const input=byId('ql-quick-input'), {body,tags}=splitTags(input.value);
+    if (!body) return;
+    const note=newNote(body,tags,quickTask||composer.classList.contains('is-task-list'));
+    const before=notes;
+    notes=[...notes,note];
+    try {persistNotes()} catch (error) {
+      notes=before;
+      if (typeof toast==='function') toast('保存できませんでした。書いた内容は欄に残しています',{ms:5000});
+      return;
+    }
+    input.value='';quickTask=false;quickTagsOpen=false;
+    try {localStorage.removeItem(DRAFT_KEY)} catch {}
+    if (matchMedia('(max-width:899px)').matches) input.blur();
+    refresh();syncComposer();
+    const el=byId('lib').querySelector('[data-thought-id="'+note.id+'"]');
+    if (el&&!calm()) {
+      const height=el.offsetHeight;
+      el.animate([{height:0,opacity:0,overflow:'clip'},{height:height+'px',opacity:1,overflow:'clip'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'});
+      el.querySelector('.av')?.animate([{scale:.4},{scale:1}],{duration:320,easing:'cubic-bezier(.2,1.4,.4,1)'});
+    }
+    if (typeof toast==='function') toast(note.task?'やることに入れました':'残しました',{action:{label:'取り消す',fn:()=>{
+      window.QuickLinksSync?.recordDeletion('thoughts',note.id);
+      notes=notes.filter(n=>n.id!==note.id);persistNotes();refresh();
+      if(!input.value){input.value=body+tags.map(t=>' #'+t).join('');quickTask=!!note.task;syncComposer()}
+    }},ms:5000});
+  }
+  function initComposer() {
+    composer=document.createElement('form');composer.id='ql-quick';composer.className='ql-quick';
+    composer.setAttribute('aria-label','思ったことを書く');
+    composer.innerHTML='<span class="av av-me" aria-hidden="true">'+SVG.pen+'</span><div class="ql-quick-main">'+
+      '<textarea id="ql-quick-input" rows="1" placeholder="いま、なに思った？" aria-label="思ったこと"></textarea>'+
+      '<div class="ql-quick-picked" id="ql-quick-picked" aria-live="polite"></div>'+
+      '<div class="ql-quick-tags" id="ql-quick-tags" role="group" aria-label="タグの候補" hidden></div>'+
+      '<div class="ql-quick-tools"><button type="button" class="ta" id="ql-quick-tag" aria-controls="ql-quick-tags" aria-expanded="false"><b aria-hidden="true">#</b><span>タグ</span></button>'+
+      '<button type="button" class="ta" id="ql-quick-task" aria-pressed="false">'+SVG.check+'<span>やること</span></button>'+
+      '<button type="submit" class="btn primary" id="ql-quick-save" disabled>残す</button></div></div>';
+    byId('ql-tag-filter').after(composer);
+    const input=byId('ql-quick-input');
+    if(!input){composer=null;return}
+    try {input.value=localStorage.getItem(DRAFT_KEY)||''} catch {}
+    input.addEventListener('input',()=>{
+      try {input.value?localStorage.setItem(DRAFT_KEY,input.value):localStorage.removeItem(DRAFT_KEY)} catch {}
+      syncComposer();
+    });
+    input.addEventListener('keydown',e=>{
+      if(e.isComposing||e.keyCode===229)return;
+      if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();quickSave()}
+    });
+    // スマホ:キーボードに隠れる前に、欄を画面の上へ寄せる
+    input.addEventListener('focus',()=>{
+      if(!matchMedia('(max-width:899px)').matches)return;
+      const center=byId('center'),bar=byId('drawerBar');
+      center.scrollTop+=composer.getBoundingClientRect().top-center.getBoundingClientRect().top-(bar?.offsetHeight||0);
+    });
+    // 欄を縮めるのは、押した指が離れてから。先に縮めると下の行がずれて、押したものに当たらない
+    let pressing=false;
+    const settle=()=>{if(!pressing&&!composer.contains(document.activeElement))composer.classList.remove('is-open')};
+    document.addEventListener('pointerdown',()=>{pressing=true},true);
+    for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{pressing=false;setTimeout(settle,0)},true);
+    composer.addEventListener('focusin',()=>composer.classList.add('is-open'));
+    composer.addEventListener('focusout',()=>setTimeout(settle,0));
+    // 道具を押しても、入力欄からフォーカスを外さない(キーボードが閉じない)
+    composer.addEventListener('pointerdown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
+    composer.addEventListener('mousedown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
+    if(typeof IntersectionObserver==='function')new IntersectionObserver(([x])=>document.body.classList.toggle('is-quick-seen',x.intersectionRatio>=.98),{root:byId('center'),threshold:[0,.98]}).observe(composer);
+    composer.addEventListener('submit',e=>{e.preventDefault();quickSave()});
+    composer.addEventListener('click',e=>{
+      const tag=e.target.closest('[data-quick-tag]');
+      if(tag){input.value=input.value.trimEnd()+' #'+tag.dataset.quickTag;input.dispatchEvent(new Event('input'));input.focus();return}
+      if(e.target.closest('#ql-quick-tag')){quickTagsOpen=!quickTagsOpen;syncComposer();return}
+      if(e.target.closest('#ql-quick-task')){quickTask=!quickTask;syncComposer()}
+    });
+  }
   function saveEditor() {
     const value=byId('ql-thought-input').value.trim();
     if (!value) return;
@@ -661,9 +803,7 @@ function renderLibrary({U,state,itemHtml}) {
       notes=notes.map(n=>n.id!==editId?n:appending
         ? {...n,history:[...(n.history||[]),{text:value,created:new Date().toISOString()}],updated:new Date().toISOString()}
         : {...n,body:value,tags:normalizeTags(editTags),task:makeTask && !n.task ? {title:value.split('\n').find(Boolean).slice(0,100),status:'open',dueOn:null,remindAt:null,completedAt:null} : n.task,updated:new Date().toISOString()});
-    } else notes.push({id:'thought-'+Date.now()+'-'+Math.random().toString(36).slice(2),
-      body:value,tags:normalizeTags(editTags),created:new Date().toISOString(),history:[],done:false,
-      ...(makeTask ? {task:{title:value.split('\n').find(Boolean).slice(0,100),status:'open',dueOn:null,remindAt:null,completedAt:null}} : {})});
+    } else notes.push(newNote(value,editTags,makeTask));
     persistNotes();byId('ql-thought-dialog').close();refresh();
   }
   function onListClick(e) {
@@ -700,9 +840,11 @@ function renderLibrary({U,state,itemHtml}) {
     // Capture remains separate: neither editor offers a link/notes type switch.
     const entry=document.createElement('div');entry.className='ql-save-entry';
     entry.innerHTML='<button type="button" class="btn" id="ql-add-link">＋ リンクを保存</button><button type="button" class="btn primary" id="ql-add-thought">＋ 思ったことを残す</button>';
-    deck.parentNode.insertBefore(entry,deck);
+    // PCでは「めくる」の見出しと同じ行に置き、一覧を上へ詰める
+    const deckNav=head.querySelector?.('.deck-nav');
+    if(deckNav)deckNav.before(entry);else deck.parentNode.insertBefore(entry,deck);
     nowSection=document.createElement('section');nowSection.id='ql-now';nowSection.className='ql-now';
-    nowSection.setAttribute('aria-label','今、気にすること');nowSection.hidden=true;entry.after(nowSection);
+    nowSection.setAttribute('aria-label','今、気にすること');nowSection.hidden=true;deck.parentNode.insertBefore(nowSection,deck);
     nowSection.addEventListener('click',e=>{
       if(e.target.closest('[data-ql-show-tasks]')){listMode='tasks';renderListButtons();refresh();byId('libHead')?.scrollIntoView({block:'start',behavior:'smooth'});return}
       onListClick(e);
@@ -752,6 +894,7 @@ function renderLibrary({U,state,itemHtml}) {
     tagFilter.addEventListener('click',e=>{
       if(e.target.closest('[data-clear-tag]'))applyTagFilter('');
     });
+    initComposer();
     byId('lib').addEventListener('click',onListClick);
     byId('mResults').addEventListener('click',onListClick);
     function renderListButtons() {

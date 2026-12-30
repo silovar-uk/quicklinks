@@ -121,6 +121,11 @@ jobs:
           LOCAL_URL: http://127.0.0.1:4173/
         run: node scripts/thoughts-tasks-regression.mjs
 
+      - name: Run quick composer acceptance QA
+        env:
+          LOCAL_URL: http://127.0.0.1:4173/
+        run: node scripts/quick-composer-regression.mjs
+
       - name: Run thought tags browser acceptance QA
         env:
           LOCAL_URL: http://127.0.0.1:4173/
