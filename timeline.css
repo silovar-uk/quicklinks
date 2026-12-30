@@ -119,7 +119,7 @@
 .ql-task-alert{font-size:12px;color:var(--bad)}
 
 /* 操作の列 */
-.ta{min-height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.ta{min-height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--ink2);font-size:12px;font-weight:600;white-space:nowrap}
 .ta b{font-size:17px;line-height:1;width:18px;text-align:center}
 .ta:hover{background:var(--well);color:var(--ink)}
 .ta[aria-pressed="true"]{color:var(--ink)}
@@ -136,17 +136,22 @@
   @media (min-width:900px){.ta-menu{inset:auto 24px 24px auto;min-width:220px}}
 }
 
-/* ---------- 書く欄 ---------- */
-.ql-quick{position:relative;margin:0 16px;padding:12px 0 8px 52px;border-bottom:1px solid var(--line)}
+/* ---------- 書く欄:引き出しの底に置いた白い紙。押す所は形と濃い字で見せる ---------- */
+.ql-quick{position:relative;margin:12px 16px 4px;padding:12px 12px 10px 64px;border:1.5px solid var(--cab);border-radius:8px;background:var(--sheet);transition:box-shadow .16s ease}
 .ql-quick[hidden]{display:none}
+.ql-quick>.av{left:12px}
 .ql-quick-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 10px}
 #ql-quick-input{grid-column:1/-1;width:100%;min-height:40px;max-height:280px;field-sizing:content;resize:none;padding:6px 0;border:0;outline:0;background:transparent;font-size:18px;line-height:1.55}
-#ql-quick-input::placeholder{color:var(--muted)}
-.ql-quick-tools{grid-column:1/-1;display:flex;align-items:center;gap:4px;margin-left:-8px}
-.ql-quick-tools .btn{margin-left:auto;height:36px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:700}
+#ql-quick-input::placeholder{color:var(--ink2);opacity:1}
+.ql-quick-tools{grid-column:1/-1;display:flex;align-items:center;gap:6px}
+.ql-quick-tools .ta{padding:0 12px 0 8px;background:var(--paper);color:var(--ink);font-size:13px}
+.ql-quick-tools .ta:hover{background:var(--well)}
+.ql-quick-tools .ta:is([aria-pressed="true"],[aria-expanded="true"]){background:var(--tint2);color:var(--onkey)}
+.ql-quick-tools .btn{margin-left:auto;height:36px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:700;border:1.5px solid var(--cab)}
+.ql-quick-tools .btn[disabled]{background:var(--paper);border-color:#5b7480;color:var(--ink)}
 .ql-quick-picked,.ql-quick-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
 .ql-quick-picked:empty,.ql-quick-tags[hidden]{display:none}
-.ql-quick:focus-within{border-color:var(--cab);box-shadow:0 1px 0 var(--cab)}
+.ql-quick:focus-within{box-shadow:0 0 0 3px var(--key)}
 
 /* ---------- 並べ方 ---------- */
 .month{margin:0;padding:18px 0 6px;font-size:14px;color:var(--ink);border-bottom:1px solid var(--line)}
@@ -167,25 +172,41 @@
   .deck{padding-top:8px}
   .is-notes .grid{grid-template-columns:minmax(0,1fr)}
   #lib.is-notes,.ql-quick.is-notes{width:min(680px,calc(100% - 32px));margin-inline:auto;padding-inline:0}
-  .ql-quick.is-notes{padding-left:52px}
+  .ql-quick.is-notes{padding:1px 12px 1px 64px}
   #lib.list1{max-width:792px}
   /* 書き始めるまでは1行だけ */
-  .ql-quick{padding-block:4px}
-  .ql-quick .av{top:4px}
-  .ql-quick:not(.is-open):not(.has-text) .ql-quick-tools{position:absolute;right:0;top:6px}
-  .ql-quick:not(.is-open):not(.has-text) .ql-quick-main{padding-right:260px}
+  .ql-quick{margin-block:5px 0;padding-block:1px}
+  .ql-quick>.av{top:2px;width:38px;height:38px}
+  .ql-quick:is(.is-open,.has-text){padding-bottom:10px}
+  .ql-quick:not(.is-open):not(.has-text) .ql-quick-tools{position:absolute;right:12px;top:3px}
+  .ql-quick:not(.is-open):not(.has-text) .ql-quick-main{padding-right:280px}
 }
 
 /* ---------- 触ったときの手ごたえ ---------- */
-.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button{transition:scale .12s ease}
+.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button,.drawer-open,.strip-chip{transition:scale .12s ease}
 #ql-thought-fab{transition:opacity .16s ease,scale .16s ease,visibility .16s}
-:is(.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button):active:not([disabled]){scale:.95}
+:is(.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button,.drawer-open,.strip-chip):active:not([disabled]){scale:.95}
 .is-just-done .ql-task-check .tick{stroke-dasharray:14;animation:tick .28s .04s ease-out backwards}
 @keyframes tick{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
 .is-just-done .ql-task-done{animation:fadeDone .4s ease-out}
 @keyframes fadeDone{from{opacity:1}}
 .ta-menu:popover-open{animation:menuIn .14s ease-out}
 @keyframes menuIn{from{opacity:0;translate:0 -6px}}
+/* 星とチェック:押した所から黄色い粒が散る */
+.item-fav,.ql-task-check{position:relative}
+.item-fav.is-popped::after,.is-just-done .ql-task-check::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;color:var(--key2);pointer-events:none;opacity:0;
+  box-shadow:0 -20px,14px -14px var(--cab),20px 0,14px 14px var(--cab),0 20px,-14px 14px var(--cab),-20px 0,-14px -14px var(--cab);animation:burst .5s ease-out}
+@keyframes burst{0%{opacity:1;scale:.3}60%{opacity:1}100%{opacity:0;scale:1.15}}
+.is-just-done .ql-task-check svg{animation:boxPop .32s cubic-bezier(.2,1.5,.4,1)}
+@keyframes boxPop{from{scale:.7}}
+/* 書く欄:触るとペンが動き、1文字入ると「残す」が起きる */
+.ql-quick.is-open>.av svg{animation:scribble .5s ease-in-out}
+@keyframes scribble{0%,100%{translate:0 0;rotate:0deg}20%{translate:-2px 1px;rotate:-10deg}40%{translate:2px -1px;rotate:8deg}60%{translate:-1px 1px;rotate:-6deg}80%{translate:1px 0;rotate:4deg}}
+.ql-quick.has-text #ql-quick-save{animation:wake .34s cubic-bezier(.2,1.5,.4,1)}
+@keyframes wake{from{scale:.86}}
+/* ＋は、保存の画面を開くと4分の1回る */
+:is(#bottomAdd,#addButton) svg{transition:rotate .28s cubic-bezier(.2,1.3,.4,1)}
+body:has(#linkSheet[open]) :is(#bottomAdd,#addButton) svg{rotate:90deg}
 /* 下から出るシート。URLを貼る画面と検索は、キーボードと競合しないよう動かさない */
 dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thought-dialog)[open]{transition:translate .22s cubic-bezier(.2,.8,.2,1),opacity .16s ease}
 @starting-style{
@@ -202,7 +223,19 @@ dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thou
   .seg button{height:auto;border-radius:0;color:var(--cabmuted);font-size:15px}
   .seg button[aria-pressed="true"]{background:transparent;color:#fff;font-weight:700;box-shadow:inset 0 -4px 0 var(--key)}
   .seg .n{font-family:var(--plate);font-size:13px;color:inherit}
-  .drawer-open,.drawer-clear:not([hidden]){border-color:transparent}
+  .drawer-clear:not([hidden]){color:var(--ink)}
+  /* 黄色い札が、押した引き出しへ滑る */
+  @supports (anchor-name:--a) and (left:anchor(--a left)){
+    .strip-chip[aria-pressed="true"]{background:transparent;border-color:transparent;anchor-name:--ql-strip}
+    .drawer-strip::after{content:"";position:absolute;z-index:-1;position-anchor:--ql-strip;left:anchor(left);right:anchor(right);top:0;bottom:0;border:1px solid var(--cab);border-radius:8px;background:var(--key);transition:left .26s cubic-bezier(.2,.8,.2,1),right .26s cubic-bezier(.2,.8,.2,1)}
+  }
+  /* 「思ったこと」のボタンは、白いふちと黄色いペンで一覧から浮かせる */
+  #ql-thought-fab{border:2px solid #fff;box-shadow:0 0 0 1px rgba(20,38,47,.35),0 8px 22px rgba(12,30,40,.42)}
+  #ql-thought-fab svg{color:var(--key);stroke-width:2.2}
+  /* お知らせは左へ寄せ、ボタンに重ねない */
+  body:not(:has(dialog[open])):has(#ql-thought-fab:not([hidden])) #toast{left:16px;transform:none;max-width:calc(100% - 104px)}
+  body:has(#toast:not([hidden])) #ql-thought-fab{padding:0}
+  body:has(#toast:not([hidden])) #ql-thought-fab span{display:none}
   .deck{padding-bottom:10px}
   .kinds{gap:0}
   .kinds button{padding:0 9px}

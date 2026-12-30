@@ -38,6 +38,15 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       assert.equal(await page.locator('#ql-density').count(), 0, `${at}: 表示の切り替えが残っている`);
       assert.equal(await name(), 'ぜんぶ');
 
+      // 上に並んだ札は、シートを開かずに1回で絞れる。選んだ札は見える所まで動く
+      const chip = key => page.locator(`#drawerStrip [data-strip="${key}"]`);
+      await chip('旅行').click(); assert.equal(await name(), '旅行');
+      assert.equal(await page.locator('#lib .item').count(), 8, `${at}: 上の札で絞れない`);
+      assert.equal(await page.locator('#drawerStrip [aria-pressed="true"]').count(), 1);
+      await page.waitForFunction(() => { const s = document.querySelector('#drawerStrip').getBoundingClientRect(), c = document.querySelector('#drawerStrip [aria-pressed="true"]').getBoundingClientRect(); return c.left >= s.left - 1 && c.right <= s.right + 1; });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${at}: 札の列で画面が横に広がる`);
+      await page.locator('#drawerClear').click(); assert.equal(await name(), 'ぜんぶ');
+
       await page.locator('#drawerOpen').click();
       assert.deepEqual((await page.locator('#dTags .tag').evaluateAll(els => els.map(e => e.dataset.drawer))).sort(), [...NAMES].sort(), `${at}: 引き出しが揃わない`);
       assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H2', `${at}: 開いただけでキーボードが出る`);

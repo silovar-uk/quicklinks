@@ -27,7 +27,7 @@ const dot = name => `<span class="dot" style="--c:${escapeHtml(getProjectColor(n
 function focusLocator(el) {
   if (!el || el === document.body) return null;
   if (el.id) return { by: 'id', value: el.id };
-  for (const attr of ['data-rail', 'data-kind', 'data-seg', 'data-id', 'data-cat', 'data-org']) {
+  for (const attr of ['data-rail', 'data-kind', 'data-seg', 'data-strip', 'data-id', 'data-cat', 'data-org']) {
     if (el.hasAttribute(attr)) return { by: 'attr', attr, value: el.getAttribute(attr) };
   }
   return null;
@@ -71,8 +71,32 @@ function renderRail() {
   const favs = state.items.filter(i => !i.archived && isFavorite(i)).length;
   const drawers = U.organize ? orgHtml() : moodCounts().map(([n, c]) => railItem('cat:' + n, dot(n), n, c, String(cur === 'cat:' + n))).join('') + railItem('organize', ICON.organize, '引き出しを整理', '', 'false');
   const activeLinks = state.items.filter(i => !i.archived).length;
-  $('rail').innerHTML = `<div class="rail-label">リンク</div>${railItem('all', ICON.all, 'ぜんぶ', activeLinks, String(cur === 'all'))}${railItem('unopened', ICON.unopened, 'まだ開いていない', state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length, String(cur === 'unopened'))}${favs ? railItem('fav', ICON.star, 'お気に入り', favs, String(cur === 'fav')) : ''}<div class="rail-label">引き出し</div>${drawers}<div class="rail-label">プロンプト</div>${railItem('prompts', ICON.prompt, 'すべてのプロンプト', state.promptMemos.length, String(cur === 'prompts'))}<div class="rail-sep"></div>${railItem('manage', ICON.gear, '管理', '', String(cur === 'manage'))}`;
+  $('rail').innerHTML = `<div class="rail-label">リンク</div>${railItem('all', ICON.all, 'ぜんぶ', activeLinks, String(cur === 'all'))}${railItem('unopened', ICON.unopened, 'まだ開いていない', state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length, String(cur === 'unopened'))}${favs ? railItem('fav', ICON.star, 'お気に入り', favs, String(cur === 'fav')) : ''}<div class="rail-label">引き出しで絞る</div>${drawers}<div class="rail-label">プロンプト</div>${railItem('prompts', ICON.prompt, 'すべてのプロンプト', state.promptMemos.length, String(cur === 'prompts'))}<div class="rail-sep"></div>${railItem('manage', ICON.gear, '管理', '', String(cur === 'manage'))}`;
   if (U.organize) bindOrganizerDrag($('rail'), 'links');
+  noteArrival();
+  playArrival($$('#rail [data-rail]').find(el => el.dataset.rail === 'cat:' + arrival.name)?.querySelector('.n'));
+}
+/* ---------- 引き出しの動き。見た目だけで、動かなくても結果は同じ ---------- */
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 1件だけ増えた引き出しを覚える。同期や読み込みでまとめて増えたときは動かさない
+const arrival = { counts: null, name: '', at: 0 };
+function noteArrival() {
+  const now = new Map(moodCounts()), was = arrival.counts;
+  arrival.counts = now;
+  if (!was?.size) return;
+  const up = [...now].filter(([n, c]) => c > (was.get(n) || 0));
+  if (up.length === 1 && up[0][1] === (was.get(up[0][0]) || 0) + 1) Object.assign(arrival, { name: up[0][0], at: performance.now() });
+}
+// 続けて描き直されても、途中から続ける
+function playArrival(el) {
+  const past = performance.now() - arrival.at;
+  if (!el || !arrival.name || past > 700 || calm()) return;
+  el.animate([{ translate: '0 0' }, { translate: '0 -5px', offset: .35 }, { translate: '0 2px', offset: .7 }, { translate: '0 0' }], { duration: 420, delay: 240, easing: 'ease-out' }).currentTime = past;
+}
+// 引き出しを開けたとき、上の数件が順に出てくる
+function slideOut() {
+  if (calm()) return;
+  $$('#lib .item').slice(0, 6).forEach((el, i) => el.animate([{ opacity: 0, translate: '0 -14px' }, { opacity: 1, translate: '0 0' }], { duration: 240, delay: i * 35, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)' }));
 }
 const MOODS = { ALL: 'ぜんぶ', UNOPENED: 'まだ開いていない', FAV: 'お気に入り' };
 const drawerTitle = () => MOODS[U.drawer] || U.drawer;
@@ -95,6 +119,29 @@ function renderTop() {
   $('drawerName').textContent = drawerTitle();
   $('drawerCount').textContent = `${on ? active.filter(passesUi).length : active.length}件`;
   $('drawerClear').hidden = !on;
+  renderStrip(active);
+}
+// スマホ:引き出しを上に並べ、1回押せば絞れるようにする。多いときは最近使った順に12個までで、残りはシートで選ぶ
+const STRIP_MAX = 12;
+let stripHtml = '', stripDrawer = 'ALL';
+function renderStrip(active) {
+  const strip = $('drawerStrip'), counts = new Map(moodCounts());
+  const all = recentCats(Infinity).filter(n => counts.has(n)).sort((a, b) => isUncategorizedCategory(a) - isUncategorizedCategory(b));
+  const names = all.slice(0, STRIP_MAX);
+  if (counts.has(U.drawer) && !names.includes(U.drawer)) names.push(U.drawer);
+  const chip = (key, mark, name, n) => `<button type="button" class="strip-chip" data-strip="${escapeHtml(key)}">${mark}<span class="nm">${escapeHtml(name)}</span><span class="n">${n}</span></button>`;
+  const favs = active.filter(isFavorite).length, fresh = active.filter(i => !Number(i.clickCount || 0)).length;
+  const html = chip('ALL', '', MOODS.ALL, active.length) + names.map(n => chip(n, dot(n), n, counts.get(n))).join('') +
+    (fresh || U.drawer === 'UNOPENED' ? chip('UNOPENED', ICON.unopened, MOODS.UNOPENED, fresh) : '') + (favs || U.drawer === 'FAV' ? chip('FAV', ICON.star, MOODS.FAV, favs) : '') +
+    (all.length > names.length ? `<button type="button" class="strip-chip" data-strip-all aria-haspopup="dialog">ほか${all.length - names.length}個</button>` : '');
+  if (html !== stripHtml) { strip.innerHTML = html; stripHtml = html; }
+  const chips = [...strip.querySelectorAll('[data-strip]')];
+  chips.forEach(el => el.setAttribute('aria-pressed', String(el.dataset.strip === U.drawer)));
+  playArrival(chips.find(el => el.dataset.strip === arrival.name)?.querySelector('.n'));
+  if (stripDrawer === U.drawer) return;
+  stripDrawer = U.drawer;
+  const cur = chips.find(el => el.dataset.strip === U.drawer);
+  if (cur) strip.scrollTo({ left: cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' });
 }
 // 引き出しの札のシート。保存のときと同じ札・同じ並び(最近使った順)で、押すとその引き出しだけになる
 function renderDrawerSheet() {
@@ -126,6 +173,7 @@ function showDrawer(name) {
   closeSheet($('drawerSheet'));
   render();
   $('center').scrollTop = 0;
+  slideOut();
 }
 
 // リンクの札(いまの引き出し)。押すと、その場で掛け替えのシートが開く(計画書4.3)。mood は束・一覧と同じ「引き出し名」の目印
@@ -2207,13 +2255,16 @@ document.addEventListener('click', e => {
     else Object.assign(U, { view: 'links', drawer: k.slice(4) });
     render();
     $('center').scrollTop = 0;
+    if (U.view === 'links') slideOut();
     return;
   }
 
   const seg = t.closest('[data-seg]');
   if (seg) { switchView(seg.dataset.seg === 'prompts' ? 'prompts' : 'links'); return; }
 
-  if (t.closest('#drawerOpen')) { openDrawerSheet(); return; }
+  const chip = t.closest('[data-strip]');
+  if (chip) { if (chip.dataset.strip !== U.drawer) showDrawer(chip.dataset.strip); return; }
+  if (t.closest('#drawerOpen, [data-strip-all]')) { openDrawerSheet(); return; }
   if (t.closest('#drawerClear')) { showDrawer('ALL'); $('drawerOpen').focus({ preventScroll: true }); return; }
   const tile = t.closest('#drawerSheet [data-drawer]');
   if (tile) { showDrawer(tile.dataset.drawer); return; }
