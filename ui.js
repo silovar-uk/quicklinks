@@ -301,23 +301,42 @@ function applyVideoMetadata(item,data) {
   if(!video || JSON.stringify(video)===JSON.stringify(item.video||null))return false;
   item.video=video;return true;
 }
+// 一覧の1件。左の丸は引き出しの色と一文字目。Xの投稿は本文をそのまま、ほかのページは白い紙に題名を載せる
 function itemHtml(item, q = '', idx = null) {
-  const v = view(item), c = Number(item.clickCount || 0), up = urlPreview(item.url);
+  const v = view(item), c = Number(item.clickCount || 0), up = urlPreview(item.url), fav = isFavorite(item);
+  const short = escapeHtml(v.title.slice(0, 20));
   return `<article class="item${idx !== null && idx === U.active ? ' is-active' : ''}" data-id="${escapeHtml(item.id)}" id="item-${escapeHtml(item.id)}">
+    ${avatar(item.projectName)}
     <a class="item-main" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
-      <span class="item-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span><span class="mood">${dot(item.projectName)}${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}${isFavorite(item) ? '<span aria-label="お気に入り">★</span>' : ''}</span>
+      <span class="item-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span><span class="mood">${escapeHtml(item.projectName || '未分類')}</span><span>${escapeHtml(agoText(ageDays(item)))}</span>${c ? `<span>${c}回開いた</span>` : ''}</span>
       ${v.postText ? `
         ${v.customTitle ? `<span class="item-title clamp2">${highlight(v.customTitle,q)}</span>` : ''}
         <span class="x-body item-title">${highlight(v.postText,q)}</span>
         ${v.desc ? `<span class="item-desc clamp3">自分メモ　${highlight(v.desc,q)}</span>` : ''}` : `
+      <span class="item-box">
       <span class="item-title clamp2">${highlight(v.title, q)}</span>
       ${videoCardHtml(item.video,item.url)}
-      <span class="item-url" aria-hidden="true"><span class="item-url-host">${escapeHtml(up.host)}</span>${up.path ? `<span class="item-url-path"> › ${escapeHtml(up.path)}</span>` : ''}</span>
       ${v.desc ? `<span class="item-desc clamp3">${highlight(v.desc, q)}</span>` : ''}
+      <span class="item-url" aria-hidden="true"><span class="item-url-host">${escapeHtml(up.host)}</span>${up.path ? `<span class="item-url-path"> › ${escapeHtml(up.path)}</span>` : ''}</span>
+      </span>
       `}
     </a>
-    <div class="item-foot"><span class="by">${escapeHtml(v.by)}</span>${v.postText ? '<button class="x-read" type="button" data-x-read>全文を読む</button>' : ''}${recoveryGptLink(item,'btn quiet')}<button class="item-more" type="button" aria-label="${escapeHtml(v.title.slice(0, 20))}の詳細と操作">${ICON.more}</button></div>
+    <div class="item-foot"><span class="by">${escapeHtml(v.by)}</span>${v.postText ? '<button class="x-read" type="button" data-x-read>全文を読む</button>' : ''}${recoveryGptLink(item,'btn quiet')}<button class="item-fav" type="button" data-fav aria-pressed="${fav}" aria-label="${short}をお気に入りに${fav ? '入れています。押すと外す' : '入れる'}">${ICON.star}</button><button class="item-more" type="button" aria-label="${short}の詳細と操作">${ICON.more}</button></div>
   </article>`;
+}
+function avatar(name) {
+  return `<span class="av" style="--c:${escapeHtml(getProjectColor(name).text || '#475569')}" aria-hidden="true">${escapeHtml([...(name || '未分類')][0])}</span>`;
+}
+function toggleFav(id) {
+  const item = find('link', id);
+  if (!item) return;
+  const on = !isFavorite(item);
+  Object.assign(item, { isFavorite: on, favoriteType: on ? 'normal' : 'none', favoriteExpiry: null, updatedAt: new Date().toISOString() });
+  save(); keepPlace(render);
+  if ($('searchSheet').open) $$(`#mResults [data-id="${CSS.escape(id)}"] [data-fav]`).forEach(b => b.setAttribute('aria-pressed', String(on)));
+  if (on) $$(`.item[data-id="${CSS.escape(id)}"] [data-fav]`).forEach(b => b.classList.add('is-popped'));
+  document.querySelector(`#lib .item[data-id="${CSS.escape(id)}"] [data-fav]`)?.focus({ preventScroll: true });
+  if (!on) toast('お気に入りから外しました', { action: { label: '元に戻す', fn: () => toggleFav(id) }, ms: 5000 });
 }
 function rowHtml(p, q = '', idx = null) {
   return `<div class="row${(idx !== null && idx === U.active) || (U.sel && U.sel.id === p.id && U.view === 'prompts') ? ' is-active' : ''}" data-kind="prompt" data-id="${escapeHtml(p.id)}" id="row-${escapeHtml(p.id)}"><button class="row-main" type="button">${dot(p.categoryName)}<span class="title">${highlight(p.title, q)}</span><span class="meta"><span>${escapeHtml(p.categoryName)}</span><span>${p.body.length.toLocaleString()}字</span><span>${Number(p.copyCount || 0)}回</span></span></button><button class="row-copy" type="button" aria-label="${escapeHtml(p.title)}をコピー">コピー</button></div>`;
@@ -2220,6 +2239,7 @@ document.addEventListener('click', e => {
   const item = t.closest('.item');
   if (item) {
     const id = item.dataset.id;
+    if (t.closest('[data-fav]')) { toggleFav(id); return; }
     if (t.closest('.item-more, [data-x-read]')) { openDetail('link', id); return; }
     if (t.closest('.item-main')) { if (item.closest('#mResults')) closeSheet($('searchSheet')); openLink(id); return; }
   }

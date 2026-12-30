@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- iPhone・iPadのSafariだけ、入力欄に触れたときの自動拡大を止める。ピンチでの拡大はiOSが残す(Androidには入れない) -->
 <script>if (/iP(hone|od|ad)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';</script>
-<meta name="theme-color" content="#b4232c">
+<meta name="theme-color" content="#1f4152">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261229-drawer-filter-1">
-<link rel="stylesheet" href="./thoughts.css?v=20261229-drawer-filter-1">
+<link rel="stylesheet" href="./app.css?v=20261230-steel-1">
+<link rel="stylesheet" href="./thoughts.css?v=20261230-steel-1">
+<link rel="stylesheet" href="./timeline.css?v=20261230-steel-1">
 </head>
 <body>
 <div id="app">
@@ -222,11 +223,11 @@
 
 <!-- 一覧を読み終えてから、library-store.js が下を順に動かす -->
 <script type="text/plain" data-boot src="./core.js?v=20261229-tidy-2"></script>
-<script type="text/plain" data-boot src="./save-guard.js?v=20261229-drawer-filter-1"></script>
-<script type="text/plain" data-boot src="./ui.js?v=20261229-drawer-filter-1"></script>
+<script type="text/plain" data-boot src="./save-guard.js?v=20261230-steel-1"></script>
+<script type="text/plain" data-boot src="./ui.js?v=20261230-steel-1"></script>
 <script type="text/plain" data-boot src="./backup-store.js?v=20261227-library-1"></script>
 <script type="text/plain" data-boot src="./sync.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./thoughts.js?v=20261229-drawer-filter-1"></script>
+<script type="text/plain" data-boot src="./thoughts.js?v=20261230-steel-1"></script>
 <script type="text/plain" data-boot src="./json-import.js?v=20261227-library-1"></script>
 <script src="./library-store.js?v=20261227-library-1"></script>
 </body>
