@@ -11,9 +11,9 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261230-steel-1">
-<link rel="stylesheet" href="./thoughts.css?v=20261230-steel-1">
-<link rel="stylesheet" href="./timeline.css?v=20261230-steel-1">
+<link rel="stylesheet" href="./app.css?v=20261230-lively-1">
+<link rel="stylesheet" href="./thoughts.css?v=20261230-lively-1">
+<link rel="stylesheet" href="./timeline.css?v=20261230-lively-1">
 </head>
 <body>
 <div id="app">
@@ -40,7 +40,8 @@
     <nav id="rail" aria-label="引き出し"></nav>
     <main id="center">
       <div class="drawer-bar" id="drawerBar">
-        <button class="drawer-open" type="button" id="drawerOpen" aria-haspopup="dialog" aria-controls="drawerSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M10 8h4M10 16h4"/></svg><b id="drawerName">ぜんぶ</b><span class="n" id="drawerCount"></span><span class="drawer-hint">引き出しで絞る</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <button class="drawer-open" type="button" id="drawerOpen" aria-haspopup="dialog" aria-controls="drawerSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>絞る</span><span class="drawer-now">いまは <b id="drawerName">ぜんぶ</b> <span id="drawerCount"></span></span></button>
+        <div class="drawer-strip" id="drawerStrip" role="group" aria-label="引き出しで絞る"></div>
         <button class="drawer-clear" type="button" id="drawerClear" aria-label="絞り込みをやめて、ぜんぶに戻す" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button>
       </div>
       <section id="deck" class="deck" aria-labelledby="deckTitle">
@@ -223,11 +224,11 @@
 
 <!-- 一覧を読み終えてから、library-store.js が下を順に動かす -->
 <script type="text/plain" data-boot src="./core.js?v=20261229-tidy-2"></script>
-<script type="text/plain" data-boot src="./save-guard.js?v=20261230-steel-1"></script>
-<script type="text/plain" data-boot src="./ui.js?v=20261230-steel-1"></script>
+<script type="text/plain" data-boot src="./save-guard.js?v=20261230-lively-1"></script>
+<script type="text/plain" data-boot src="./ui.js?v=20261230-lively-1"></script>
 <script type="text/plain" data-boot src="./backup-store.js?v=20261227-library-1"></script>
 <script type="text/plain" data-boot src="./sync.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./thoughts.js?v=20261230-steel-1"></script>
+<script type="text/plain" data-boot src="./thoughts.js?v=20261230-lively-1"></script>
 <script type="text/plain" data-boot src="./json-import.js?v=20261227-library-1"></script>
 <script src="./library-store.js?v=20261227-library-1"></script>
 </body>

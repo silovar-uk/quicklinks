@@ -452,17 +452,21 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   #rail{display:none}
   #center{overflow-x:hidden;overflow-y:auto;min-height:0;padding-bottom:16px;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
   .seg{display:flex}
-  /* いま見ている引き出し。1つのボタンで札のシートを開く。スクロールしても上に残る */
-  .drawer-bar:not([hidden]){position:sticky;top:0;z-index:4;display:flex;gap:8px;padding:8px 16px;background:var(--paper);border-bottom:1px solid var(--line)}
-  .drawer-open{flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink);font-size:15px;text-align:left}
-  .drawer-open svg{flex:none;width:20px;height:20px;color:var(--ink2)}
-  .drawer-open b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .drawer-open .n{flex:none;color:var(--ink2);font-size:13px;font-variant-numeric:tabular-nums}
-  .drawer-hint{flex:none;margin-left:auto;color:var(--ink2);font-size:12px}
-  .drawer-bar.is-on .drawer-hint{display:none}
-  .drawer-bar.is-on .chev{margin-left:auto}
-  .drawer-bar.is-on .drawer-open{border-color:var(--c,var(--accent));background:var(--bg,var(--tint))}
-  .drawer-bar.is-on .drawer-open b{color:var(--tx,var(--accent))}
+  /* 引き出しを横に並べ、1回押せば絞れる。左の「絞る」は全部を並べたシート。スクロールしても上に残る */
+  .drawer-bar:not([hidden]){position:sticky;top:0;z-index:4;display:flex;gap:8px;padding:8px 16px;background:var(--paper);border-bottom:1px solid var(--line2)}
+  .drawer-open{position:relative;flex:none;height:44px;display:flex;align-items:center;gap:6px;padding:0 12px 0 10px;border:0;border-radius:8px;background:var(--cab);color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
+  .drawer-open svg{flex:none;width:20px;height:20px;color:var(--key);stroke-width:2.2}
+  .drawer-now{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .drawer-strip{position:relative;isolation:isolate;flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;margin-right:-16px;padding-right:16px}
+  .drawer-strip::-webkit-scrollbar{display:none}
+  .drawer-bar.is-on .drawer-strip{margin-right:0;padding-right:0}
+  .strip-chip{flex:none;max-width:220px;height:44px;display:flex;align-items:center;gap:6px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap}
+  .strip-chip .nm{overflow:hidden;text-overflow:ellipsis}
+  .strip-chip .n{font-family:var(--plate);font-size:13px;color:var(--muted)}
+  .strip-chip svg{flex:none;width:16px;height:16px}
+  .strip-chip .dot{box-shadow:0 0 0 1px rgba(20,38,47,.45)}
+  .strip-chip[aria-pressed="true"]{background:var(--key);border-color:var(--cab);font-weight:700}
+  .strip-chip[aria-pressed="true"] .n{color:var(--onkey)}
   .drawer-clear:not([hidden]){flex:none;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink2)}
   .drawer-clear svg{width:18px;height:18px}
   .deck{padding-top:10px}

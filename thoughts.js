@@ -741,6 +741,7 @@ function renderLibrary({U,state,itemHtml}) {
       el.animate([{height:0,opacity:0,overflow:'clip'},{height:height+'px',opacity:1,overflow:'clip'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'});
       el.querySelector('.av')?.animate([{scale:.4},{scale:1}],{duration:320,easing:'cubic-bezier(.2,1.4,.4,1)'});
     }
+    if (!calm()) composer.querySelector('.av svg')?.animate([{translate:'0 0',rotate:'0deg'},{translate:'5px -7px',rotate:'18deg',offset:.4},{translate:'0 0',rotate:'0deg'}],{duration:360,easing:'cubic-bezier(.2,.8,.2,1)'});
     if (typeof toast==='function') toast(note.task?'やることに入れました':'残しました',{action:{label:'取り消す',fn:()=>{
       window.QuickLinksSync?.recordDeletion('thoughts',note.id);
       notes=notes.filter(n=>n.id!==note.id);persistNotes();refresh();
@@ -773,7 +774,7 @@ function renderLibrary({U,state,itemHtml}) {
     input.addEventListener('focus',()=>{
       if(!matchMedia('(max-width:899px)').matches)return;
       const center=byId('center'),bar=byId('drawerBar');
-      center.scrollTop+=composer.getBoundingClientRect().top-center.getBoundingClientRect().top-(bar?.offsetHeight||0);
+      center.scrollTop+=composer.getBoundingClientRect().top-center.getBoundingClientRect().top-(bar?.offsetHeight||0)-8;
     });
     // 欄を縮めるのは、押した指が離れてから。先に縮めると下の行がずれて、押したものに当たらない
     let pressing=false;
