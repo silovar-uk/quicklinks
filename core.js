@@ -81,6 +81,7 @@ const state = {
   linkPerPage: '10',
   promptPerPage: '10',
   items: [],
+  readings: {},
   projects: ['未分類'],
   projectColors: {},
   promptMemos: [],
@@ -117,7 +118,7 @@ function readStoredLibrary() {
   return data;
 }
 function librarySnapshot(data=state) {
-  return JSON.parse(JSON.stringify({items:data.items || [],promptMemos:data.promptMemos || [],projects:data.projects || [],promptCategories:data.promptCategories || [],projectColors:data.projectColors || {}}));
+  return JSON.parse(JSON.stringify({items:data.items || [],promptMemos:data.promptMemos || [],projects:data.projects || [],promptCategories:data.promptCategories || [],readings:data.readings || {},projectColors:data.projectColors || {}}));
 }
 function equalLocal(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
 function rebaseLocalRecords(base,local,stored) {
@@ -149,6 +150,7 @@ function refreshLocalLibrary() {
   state.promptMemos=normalizePromptItems(rebaseLocalRecords(localBaseline.promptMemos,state.promptMemos,stored.promptMemos));
   state.projects=normalizeProjects(rebaseLocalNames(localBaseline.projects,state.projects,stored.projects),state.items);
   state.promptCategories=normalizePromptCategories(rebaseLocalNames(localBaseline.promptCategories,state.promptCategories,stored.promptCategories),state.promptMemos);
+  state.readings=mergeReadings(state.readings,stored.readings);
   state.projectColors={...stored.projectColors,...Object.fromEntries(Object.entries(state.projectColors).filter(([k,v])=>!equalLocal(v,localBaseline.projectColors[k])))};
   localBaseline=stored;
   return true;
@@ -169,6 +171,7 @@ function libraryPayload() {
     promptPerPage: state.promptPerPage,
     items: state.items.map(item=>({...item,video:normalizeVideo(item.video,item.url)})),
     projects: state.projects,
+    readings: state.readings,
     projectColors: state.projectColors,
     promptMemos: state.promptMemos,
     promptCategories: state.promptCategories
@@ -218,6 +221,7 @@ function load() {
       ...data,
       items: normalizeLinkItems(data.items || []),
       projects: normalizeProjects(data.projects || [], data.items || []),
+      readings: mergeReadings(data.readings),
       projectColors: data.projectColors || {},
       promptMemos: normalizePromptItems(data.promptMemos || []),
       promptCategories: normalizePromptCategories(data.promptCategories || [], data.promptMemos || [])
@@ -434,11 +438,49 @@ function relevanceScore(values, q) {
   return score;
 }
 
+// 推定は表示時だけ。保存するのは利用者の修正と、自動に戻した日時のみ。
+const hira = s => String(s).normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0)-96));
+const readingId = (kind, name) => kind + ':' + name;
+const guessReading = (() => {
+  const cache = new Map();
+  let words;
+  return name => {
+    if (cache.has(name)) return cache.get(name);
+    if (!words) {
+      const extra = '未分類:みぶんるい 浦和:うらわ 浦和レッズ:うらわれっず 広東語:かんとんご 香港:ほんこん 筋トレ:きんとれ 日本語:にほんご 日本:にほん 将棋:しょうぎ 麻雀:まーじゃん 野球:やきゅう 動画:どうが 写真:しゃしん 生成AI:せいせいえーあい AI:えーあい 資料作成:しりょうさくせい 読書:どくしょ 読み物:よみもの 後で読む:あとでよむ あとで読む:あとでよむ 買い物:かいもの 買物:かいもの 仕事術:しごとじゅつ 仕事:しごと その他:そのた 旅行:りょこう 観戦:かんせん 新規事業:しんきじぎょう 人生:じんせい 日常:にちじょう 今日:きょう 明日:あした 市場:しじょう 人気:にんき 食べ物:たべもの 食事:しょくじ 食:しょく 本:ほん 車:くるま 家:いえ 旅:たび お金:おかね 学び:まなび 遊び:あそび 思考:しこう 推し:おし 趣味:しゅみ 暮らし:くらし 働き方:はたらきかた 使い方:つかいかた 振り返り:ふりかえり 作り方:つくりかた 引き出し:ひきだし';
+      words = new Map(((typeof kanaWords === 'string' ? kanaWords : '')+' '+extra).split(' ').map(x=>x.split(':')));
+    }
+    const s = String(name).normalize('NFKC');
+    let out = '';
+    for (let i=0;i<s.length;) {
+      let j=Math.min(s.length,i+12);
+      while(j>i && !words.has(s.slice(i,j))) j--;
+      if (j===i) out+=s[i++];
+      else { out+=words.get(s.slice(i,j)); i=j; }
+    }
+    const result = hira(out);
+    cache.set(name,result);
+    return result;
+  };
+})();
+function categoryReading(kind,name) {
+  const manual = state.readings?.[readingId(kind,name)]?.value;
+  return typeof manual==='string' && manual ? manual : guessReading(name);
+}
+function mergeReadings(...maps) {
+  const result={};
+  for (const map of maps) for(const [id,r] of Object.entries(map || {})) {
+    if (!/^(links|prompts):/.test(id) || !Number.isFinite(r?.time) || typeof r.value!=='string') continue;
+    if (!result[id] || r.time>result[id].time) result[id]={time:r.time,value:r.value};
+  }
+  return result;
+}
+
 function searchLinks(q) {
   if (!fold(q).trim()) return [];
   return state.items
     .filter(item => !item.archived)
-    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, v.src], q); })
+    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, categoryReading('links',item.projectName), v.src], q); })
     .map(item => ({ item, score: relevanceScore([view(item).title, item.projectName, `${item.url} ${item.description || ''} ${item.note}`], q), recent: timeValue(item.lastClickedAt || item.updatedAt || item.addedAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.item);
@@ -447,7 +489,7 @@ function searchLinks(q) {
 function searchPrompts(q) {
   if (!fold(q).trim()) return [];
   return state.promptMemos
-    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName], q))
+    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName, categoryReading('prompts',memo.categoryName)], q))
     .map(memo => ({ memo, score: relevanceScore([memo.title, memo.categoryName, memo.body], q), recent: timeValue(memo.lastCopiedAt || memo.updatedAt || memo.createdAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.memo);
@@ -2143,6 +2185,7 @@ function exportData() {
     schemaVersion: 'quick-links-backup-v2',
     exportedAt: new Date().toISOString(),
     source: 'quick-links-mobile-localstorage-html',
+    readings: state.readings,
     quickLinks: { items: activeItems, projects: activeProjects, projectColors: activeProjectColors, currentSortMode: state.linkSort, showArchived: false, floatingSearchEnabled: false },
     promptMemos: { items: state.promptMemos, categories: activePromptCategories },
     thoughts: { items: window.QLThoughts?.exportNotes?.() || [] },
@@ -2203,6 +2246,7 @@ function importFromText(text, mode = 'merge') {
     state.promptMemos.filter(x=>!nextPromptIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('prompts',x.id));
     state.items = importedLinks;
     state.projects = normalizeProjects(importedProjects, importedLinks);
+    state.readings = mergeReadings(raw.readings);
     state.projectColors = importedColors || {};
     state.promptMemos = importedPrompts;
     state.promptCategories = normalizePromptCategories(importedPromptCategories, importedPrompts);
@@ -2232,6 +2276,7 @@ function importFromText(text, mode = 'merge') {
   });
   if (importedThoughts) window.QLThoughts?.importNotes?.(importedThoughts, 'merge');
   state.projects = normalizeProjects([...state.projects, ...importedProjects], state.items);
+  state.readings = mergeReadings(state.readings,raw.readings);
   state.projectColors = { ...(state.projectColors || {}), ...(importedColors || {}) };
   state.promptCategories = normalizePromptCategories([...state.promptCategories, ...importedPromptCategories], state.promptMemos);
   save();

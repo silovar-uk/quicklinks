@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261230-lively-1">
+<link rel="stylesheet" href="./app.css?v=20261231-kana1">
 <link rel="stylesheet" href="./thoughts.css?v=20261230-lively-1">
 <link rel="stylesheet" href="./timeline.css?v=20261230-lively-1">
 </head>
@@ -109,7 +109,7 @@
     <div id="fDiff" class="diff" hidden></div>
     <div class="field tagpick" id="fCatField">
       <div class="tagpick-head"><label class="lab" for="fCat">入れる引き出し<span class="aside tap-hint">押すと、そこへ保存</span></label><button class="tagpick-all" type="button" id="fCatAll" aria-expanded="false" aria-controls="fTags" hidden>すべて</button></div>
-      <input id="fCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="fTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前で探す・新しく作る">
+      <input id="fCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="fTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前・よみで探す・新しく作る">
       <div class="sug" id="fSug" role="group" aria-label="おすすめの引き出し" hidden></div>
       <div class="tags" id="fTags" role="listbox" aria-label="入れる引き出し"></div>
     </div>
@@ -157,7 +157,7 @@
   <form class="sheet-body" id="promptForm" novalidate>
     <div class="field tagpick" id="pCatField">
       <div class="tagpick-head"><label class="lab" for="pCat">カテゴリ <span class="aside">選ばなければ未分類</span></label><button class="tagpick-all" type="button" id="pCatAll" aria-expanded="false" aria-controls="pTags" hidden>すべて</button></div>
-      <input id="pCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="pTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前で探す・新しく作る">
+      <input id="pCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="pTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前・よみで探す・新しく作る">
       <div class="tags" id="pTags" role="listbox" aria-label="カテゴリ"></div>
     </div>
     <div class="field"><label class="lab" for="pTitle">タイトル</label><input id="pTitle" class="inp" autocomplete="off"></div>
@@ -172,7 +172,7 @@
     <p class="refile-what" id="refileWhat"></p>
     <div class="field tagpick" id="rCatField">
       <div class="tagpick-head"><label class="lab" for="rCat">入れる引き出し</label><button class="tagpick-all" type="button" id="rCatAll" aria-expanded="false" aria-controls="rTags" hidden>すべて</button></div>
-      <input id="rCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="rTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前で探す・新しく作る">
+      <input id="rCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="rTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前・よみで探す・新しく作る">
       <div class="sug" id="rSug" role="group" aria-label="おすすめの引き出し" hidden></div>
       <div class="tags" id="rTags" role="listbox" aria-label="入れる引き出し"></div>
     </div>
@@ -208,7 +208,7 @@
   <div class="sheet-head"><h2 id="drawerSheetTitle" tabindex="-1" autofocus>引き出しで絞る</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
   <div class="sheet-body">
     <div class="tags" id="dMoods" role="group" aria-label="まとめて見る"></div>
-    <input id="dFind" class="inp tagpick-input" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="引き出しを名前で探す" aria-label="引き出しを名前で探す" aria-controls="dTags">
+    <input id="dFind" class="inp tagpick-input" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="引き出しを名前・よみで探す" aria-label="引き出しを名前・よみで探す" aria-controls="dTags">
     <div class="tags" id="dTags" role="group" aria-label="引き出し"></div>
     <p class="drawer-none" id="dNone" role="status" hidden>その名前の引き出しはありません。</p>
   </div>
@@ -223,11 +223,12 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- 一覧を読み終えてから、library-store.js が下を順に動かす -->
-<script type="text/plain" data-boot src="./core.js?v=20261229-tidy-2"></script>
+<script type="text/plain" data-boot src="./kana.js?v=20261231-kana1"></script>
+<script type="text/plain" data-boot src="./core.js?v=20261231-kana1"></script>
 <script type="text/plain" data-boot src="./save-guard.js?v=20261230-lively-1"></script>
-<script type="text/plain" data-boot src="./ui.js?v=20261230-lively-1"></script>
+<script type="text/plain" data-boot src="./ui.js?v=20261231-kana1"></script>
 <script type="text/plain" data-boot src="./backup-store.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./sync.js?v=20261227-library-1"></script>
+<script type="text/plain" data-boot src="./sync.js?v=20261231-kana1"></script>
 <script type="text/plain" data-boot src="./thoughts.js?v=20261230-lively-1"></script>
 <script type="text/plain" data-boot src="./json-import.js?v=20261227-library-1"></script>
 <script src="./library-store.js?v=20261227-library-1"></script>

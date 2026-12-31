@@ -58,13 +58,22 @@ function currentRailKey() {
   if (U.drawer === 'FAV') return 'fav';
   return 'cat:' + U.drawer;
 }
+function readingLabel(kind, name) {
+  const y=categoryReading(kind,name);
+  return y && y!==name ? `<small class="kana-label">${escapeHtml(y)}</small>` : '';
+}
+function tagRank(kind,name,key) {
+  const k=tagKey(name), y=tagKey(categoryReading(kind,name));
+  return k===key ? 0 : y===key ? 1 : k.startsWith(key) || y.startsWith(key) ? 2 :
+    k.includes(key) || y.includes(key) ? 3 : 4;
+}
 function orgHtml(kind = 'links') {
   const c = organizerConfig[kind];
   const list = c.names().map(n => [n, c.count(n)]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
   const canDrag = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
   const label = c.label;
   return `<div class="org-head" id="organizer"><b>${escapeHtml(label)}を整理</b><span>${list.length}個${canDrag ? `・つかんで別の${escapeHtml(label)}へ重ねると統合` : ''}</span><div class="m-row"><button class="btn" type="button" data-org-done>完了</button><button class="btn" type="button" data-tidy-open="${kind}">まとめて整理</button></div></div>` +
-    list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
+    list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}${readingLabel(kind,n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
 }
 function renderRail() {
   const cur = currentRailKey();
@@ -149,7 +158,7 @@ function renderDrawerSheet() {
   const mood = (key, icon, n) => `<button type="button" class="tag tag-mood" data-drawer="${key}" aria-pressed="${U.drawer === key}" ${n || key === 'ALL' ? '' : 'disabled'}>${icon}<span class="nm">${MOODS[key]}</span><span class="n">${n}</span></button>`;
   $('dMoods').innerHTML = mood('ALL', ICON.all, active.length) + mood('UNOPENED', ICON.unopened, active.filter(i => !Number(i.clickCount || 0)).length) + mood('FAV', ICON.star, active.filter(isFavorite).length);
   const names = recentCats(Infinity).filter(n => counts.has(n)).sort((a, b) => (b === U.born) - (a === U.born) || isUncategorizedCategory(a) - isUncategorizedCategory(b));
-  $('dTags').innerHTML = names.map(n => `<button type="button" class="tag${n === U.born ? ' is-born' : ''}" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}" aria-label="${escapeHtml(n)} ${counts.get(n)}件" style="${tileStyle(n)}">${dot(n)}<span class="nm">${capHtml(n)}</span><span class="n">${counts.get(n)}</span></button>`).join('');
+  $('dTags').innerHTML = names.map(n => `<button type="button" class="tag${n === U.born ? ' is-born' : ''}" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}" aria-label="${escapeHtml(n)} ${counts.get(n)}件" style="${tileStyle(n)}">${dot(n)}<span class="nm">${capHtml(n)}</span>${readingLabel('links',n)}<span class="n">${counts.get(n)}</span></button>`).join('');
   $('dSort').innerHTML = sortOptions();
 }
 function openDrawerSheet() {
@@ -163,7 +172,7 @@ function openDrawerSheet() {
 function filterDrawerSheet() {
   const key = tagKey(normalizeSpaces($('dFind').value));
   const tags = [...$('dTags').children];
-  tags.forEach(el => { el.hidden = !!key && !tagKey(el.dataset.drawer).includes(key); });
+  tags.forEach(el => { el.hidden = !!key && tagRank('links',el.dataset.drawer,key)===4; });
   $('dNone').hidden = !key || tags.some(el => !el.hidden);
 }
 function showDrawer(name) {
@@ -632,13 +641,13 @@ function makeFinder(root, { kind, names, counts, selected = '', newable = false,
   let value = '';
   const list = names.slice().sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b, 'ja'));
   root.classList.add('finder');
-  root.innerHTML = `<div class="finder-find"><input class="inp" type="text" data-finder-input enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" aria-label="${escapeHtml(label)}を名前で探す" placeholder="${newable ? '名前で探す・新しく作る' : '名前で探す'}"><div class="finder-list" role="group" aria-label="${escapeHtml(label)}"></div></div><div class="finder-chosen" hidden></div>`;
+  root.innerHTML = `<div class="finder-find"><input class="inp" type="text" data-finder-input enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" aria-label="${escapeHtml(label)}を名前・よみで探す" placeholder="${newable ? '名前・よみで探す・新しく作る' : '名前・よみで探す'}"><div class="finder-list" role="group" aria-label="${escapeHtml(label)}"></div></div><div class="finder-chosen" hidden></div>`;
   const input = root.querySelector('input'), box = root.querySelector('.finder-list'), chosen = root.querySelector('.finder-chosen'), find = root.querySelector('.finder-find');
   const row = (n, isNew) => `<button type="button" data-finder-name="${escapeHtml(n)}"${isNew ? ' class="is-new"' : ''}>${isNew ? '' : kind === 'links' ? dot(n) : ''}<span class="nm">${isNew ? `＋「${escapeHtml(n)}」を新しく作る` : escapeHtml(n)}</span>${isNew ? '' : `<span class="n">${counts.get(n) || 0}件</span>`}</button>`;
   function draw() {
     const raw = normalizeSpaces(input.value).slice(0, 40), key = tagKey(raw);
-    const rank = n => { const k = tagKey(n); return k === key ? 0 : k.startsWith(key) ? 1 : 2; };
-    const hits = key ? list.filter(n => tagKey(n).includes(key)).sort((a, b) => rank(a) - rank(b)) : list;
+    const rank = n => tagRank(kind,n,key);
+    const hits = key ? list.filter(n => rank(n)<4).sort((a, b) => rank(a) - rank(b)) : list;
     const make = newable && key && resolveTagName(kind, raw) === raw && !tagChoices(kind).names.includes(raw);
     box.innerHTML = hits.map(n => row(n)).join('') + (make ? row(raw, true) : '') || '<p>見つかりませんでした</p>';
     box.scrollTop = 0;
@@ -1367,23 +1376,21 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
   let selected = '', expanded = false, hasRest = false, i = 0;
   const count = organizerConfig[kind].count;
   const chips = () => [...list.querySelectorAll('.tag:not([data-add])')];
-  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" aria-label="${escapeHtml(name)}${count(name) ? ` ${count(name)}件` : ''}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${capHtml(name)}</span>${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
+  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" aria-label="${escapeHtml(name)}${count(name) ? ` ${count(name)}件` : ''}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${capHtml(name)}</span>${readingLabel(kind,name)}${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
   function setActive(el) {
     chips().forEach(c => c.classList.toggle('is-active', c === el));
     if (el) input.setAttribute('aria-activedescendant', el.id); else input.removeAttribute('aria-activedescendant');
   }
   function filter() {
     const raw = normalizeSpaces(input.value).slice(0, 40), key = tagKey(raw);
-    let exact = null, prefix = null, first = null;
+    let exact = null, first = null, best = 4;
     chips().forEach(el => {
       if (el.hasAttribute('data-new')) return;
-      const k = tagKey(el.dataset.name);
+      const rank = tagRank(kind,el.dataset.name,key);
       if (!key) { el.hidden = el.dataset.tier === 'rest' && !expanded; return; }
-      el.hidden = !k.includes(key);
-      if (el.hidden) return;
-      if (k === key) exact ||= el;
-      if (k.startsWith(key)) prefix ||= el;
-      first ||= el;
+      el.hidden = rank===4;
+      if (rank===0) exact ||= el;
+      if (rank<best) { best=rank; first=el; }
     });
     const nw = list.querySelector('[data-new]');
     nw.hidden = !key || !!exact;
@@ -1397,7 +1404,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
     all.hidden = !!key || !hasRest;
     all.textContent = expanded ? 'たたむ' : `すべて ${chips().length - 1}`;
     all.setAttribute('aria-expanded', String(expanded));
-    setActive(key ? (exact || prefix || first || nw) : null);
+    setActive(key ? (exact || first || nw) : null);
     onType?.();
   }
   function build(sel = selected) {
@@ -1486,8 +1493,8 @@ function likeNames(kind, raw) {
   const key = tagKey(raw);
   if (!key) return [];
   const { names, count } = tagChoices(kind);
-  return names.filter(n => { const k = tagKey(n); return !isUncategorizedCategory(n) && k !== key && (k.includes(key) || (k.length > 1 && key.includes(k))); })
-    .sort((a, b) => tagKey(b).startsWith(key) - tagKey(a).startsWith(key) || count(b) - count(a)).slice(0, 3);
+  return names.filter(n => { const k = tagKey(n); return !isUncategorizedCategory(n) && k !== key && (tagRank(kind,n,key)<4 || (k.length > 1 && key.includes(k))); })
+    .sort((a, b) => tagRank(kind,a,key) - tagRank(kind,b,key) || count(b) - count(a)).slice(0, 3);
 }
 function renderNameSheet() {
   const raw = normalizeSpaces($('nName').value).slice(0, 40);
@@ -2090,11 +2097,33 @@ function openOrganizerActions(kind, name) {
   const canMerge = organizerConfig[kind].names().some(n => n !== name);
   $('actionTitle').textContent = name;
   $('actionMenu').innerHTML = `
+    <form id="kanaEdit">
+      <label for="kanaInput">読み仮名 <small>${state.readings?.[readingId(kind,name)]?.value ? '手動' : '自動推定'}</small></label>
+      <div><input id="kanaInput" class="inp" maxlength="120" autocomplete="off" value="${escapeHtml(categoryReading(kind,name))}"><button type="submit">保存</button></div>
+      <small>カタカナでも検索できます。空欄で保存すると自動に戻ります。</small>
+    </form>
     <button type="button" data-org-action="rename">名前を変更</button>
     <button type="button" data-org-action="merge" ${canMerge ? '' : 'disabled'}>別の${label}に統合</button>
     ${count === 0 ? `<button type="button" class="danger" data-org-action="delete">この${label}を削除</button>` : ''}
     <button type="button" data-org-action="cancel">閉じる</button>`;
   showSheet($('actionSheet'));
+  $('kanaEdit').onsubmit = e => {
+    e.preventDefault();
+    const id=readingId(kind,name), value=hira(normalizeSpaces($('kanaInput').value));
+    const before=state.readings[id];
+    state.readings[id]={value,time:Math.max(Date.now(),(before?.time||0)+1)};
+    try { save(); } catch {
+      if (before) state.readings[id]=before; else delete state.readings[id];
+      return;
+    }
+    notifyContentChanged('category-reading');
+    closeSheet($('actionSheet'));
+    for (const row of document.querySelectorAll('[data-org]')) {
+      if (row.dataset.categoryKind===kind && row.dataset.org===name)
+        row.querySelector('.nm').innerHTML=escapeHtml(name)+readingLabel(kind,name);
+    }
+    toast(value ? '読み仮名を保存しました' : '自動の読みに戻しました');
+  };
   $('actionMenu').querySelector('[data-org-action="rename"]').onclick = () => {
     const newName = prompt(`${label}名を変更`, name);
     if (newName == null) return;
