@@ -259,10 +259,16 @@ dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thou
   /* 「思ったこと」のボタンは、白いふちと黄色いペンで一覧から浮かせる */
   #ql-thought-fab{border:2px solid #fff;box-shadow:0 0 0 1px rgba(20,38,47,.35),0 8px 22px rgba(12,30,40,.42)}
   #ql-thought-fab svg{color:var(--key);stroke-width:2.2}
-  /* お知らせは左へ寄せ、ボタンに重ねない */
-  body:not(:has(dialog[open])):has(#ql-thought-fab:not([hidden])) #toast{left:16px;transform:none;max-width:calc(100% - 104px)}
-  body:has(#toast:not([hidden])) #ql-thought-fab{padding:0}
-  body:has(#toast:not([hidden])) #ql-thought-fab span{display:none}
+  /* 文字は幅を縮めてしまう。display:noneで消すと、丸と横長が一瞬で入れ替わってちらつく */
+  #ql-thought-fab{gap:0;transition:opacity .16s ease,scale .16s ease,visibility .16s,padding .2s ease}
+  #ql-thought-fab span{max-width:6em;margin-left:8px;overflow:hidden;line-height:1.4;transition:max-width .2s ease,margin .2s ease,opacity .14s ease}
+  /* お知らせはボタンの一段上に出す。ボタンの形は、お知らせでは変えない */
+  #toast{bottom:calc(var(--bar-h,57px) + 78px)}
+  .quick-sync-result{bottom:calc(var(--bar-h,57px) + 78px)}
+  /* 自動の同期は、ボタンの左の空きに小さく出す */
+  .quick-sync-result.is-compact{left:16px;right:auto;bottom:calc(var(--bar-h,57px) + 23px)}
+  /* 選んでいるあいだは、下の操作の列に重なるので出さない */
+  body:has(#manage:not([hidden]) #tidyBar:not([hidden])) .quick-sync-result.is-compact{display:none}
   .deck{padding-bottom:10px}
   .kinds{gap:0}
   .kinds button{padding:0 9px}
@@ -282,8 +288,8 @@ dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thou
   .ql-quick-tools .btn{height:44px;padding:0 22px}
   /* 書いているあいだは丸いボタンを引っ込める。欄が見えているだけのときは、小さくする */
   body:has(.ql-quick:focus-within) #ql-thought-fab{visibility:hidden;opacity:0;scale:.8}
-  body.is-quick-seen #ql-thought-fab{padding:0}
-  body.is-quick-seen #ql-thought-fab span{display:none}
+  body.is-quick-seen #ql-thought-fab{padding:0 14px}
+  body.is-quick-seen #ql-thought-fab span{max-width:0;margin-left:0;opacity:0}
   #bottomBar{background:var(--well);border-top:0}
   #searchOpen{border-color:transparent}
 }

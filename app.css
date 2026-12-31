@@ -670,7 +670,12 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 .quick-sync-result{position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));z-index:160;width:min(520px,calc(100% - 24px));display:grid;gap:4px;padding:12px 14px;border-radius:8px;background:var(--toast);color:#fff;box-shadow:0 16px 42px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,10px);transition:.18s ease;font-size:12px;line-height:1.5}
 .quick-sync-result strong{font-size:13px}
 .quick-sync-result.show{opacity:1;transform:translate(-50%,0)}
-@media(min-width:720px){.quick-sync-result{bottom:24px}}
+/* 自動の同期の知らせ:結果だけの小さな札。ほかの知らせ(元に戻す など)とは別の場所に出す */
+.quick-sync-result.is-compact{left:auto;right:24px;width:auto;padding:7px 12px;box-shadow:0 6px 18px rgba(0,0,0,.18);transform:translateY(6px)}
+.quick-sync-result.is-compact.show{transform:none}
+.quick-sync-result.is-compact strong{font-size:12px;white-space:nowrap}
+.quick-sync-result.is-compact span{display:none}
+@media(min-width:900px){.quick-sync-result{bottom:24px}}
 
 /* ---------- 汎用のモーダル(同期の連携・競合の確認だけで使う) ---------- */
 .modal{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(12,30,40,.5)}

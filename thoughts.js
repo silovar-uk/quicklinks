@@ -793,7 +793,21 @@ function renderLibrary({U,state,itemHtml}) {
     // 道具を押しても、入力欄からフォーカスを外さない(キーボードが閉じない)
     composer.addEventListener('pointerdown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
     composer.addEventListener('mousedown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
-    if(typeof IntersectionObserver==='function')new IntersectionObserver(([x])=>document.body.classList.toggle('is-quick-seen',x.intersectionRatio>=.98),{root:byId('center'),threshold:[0,.98]}).observe(composer);
+    // 書く欄が全部見えたらボタンを丸く縮め、全部隠れたら戻す。境目を1か所にすると、そこで指を止めたときに行き来してちらつく。
+    // Safariは見張り(IntersectionObserver)の知らせが届かないことがあるため、スクロールのたびに位置を直接測る
+    const center=byId('center');
+    let checking=false;
+    const checkSeen=()=>{
+      checking=false;
+      const q=composer.getBoundingClientRect(),c=center.getBoundingClientRect();
+      if(!q.height||q.bottom<=c.top||q.top>=c.bottom)document.body.classList.remove('is-quick-seen');
+      else if(q.top>=c.top-2&&q.bottom<=c.bottom+2)document.body.classList.add('is-quick-seen');
+    };
+    const queueSeen=()=>{if(!checking){checking=true;requestAnimationFrame(checkSeen)}};
+    center.addEventListener('scroll',queueSeen,{passive:true});
+    window.addEventListener('resize',queueSeen);
+    if(typeof IntersectionObserver==='function')new IntersectionObserver(queueSeen,{root:center,threshold:[0,.98]}).observe(composer);
+    queueSeen();
     composer.addEventListener('submit',e=>{e.preventDefault();quickSave()});
     composer.addEventListener('click',e=>{
       const tag=e.target.closest('[data-quick-tag]');
