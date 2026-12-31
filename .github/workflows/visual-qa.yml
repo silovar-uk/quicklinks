@@ -92,6 +92,12 @@ jobs:
           LOCAL_URL: http://127.0.0.1:4173/
         run: node scripts/mobile-shell-regression.mjs
 
+      - name: Run steady FAB and notice regression QA
+        env:
+          LOCAL_URL: http://127.0.0.1:4173/
+          VISUAL_QA_DIR: visual-qa
+        run: node scripts/steady-fab-regression.mjs
+
       - name: Check JavaScript syntax for task feature
         run: |
           node --check thoughts.js

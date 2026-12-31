@@ -793,7 +793,12 @@ function renderLibrary({U,state,itemHtml}) {
     // 道具を押しても、入力欄からフォーカスを外さない(キーボードが閉じない)
     composer.addEventListener('pointerdown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
     composer.addEventListener('mousedown',e=>{if(e.target.closest('.ql-quick-tools,.ql-quick-tags'))e.preventDefault()});
-    if(typeof IntersectionObserver==='function')new IntersectionObserver(([x])=>document.body.classList.toggle('is-quick-seen',x.intersectionRatio>=.98),{root:byId('center'),threshold:[0,.98]}).observe(composer);
+    if(typeof IntersectionObserver==='function')new IntersectionObserver(entries=>{
+      // 全部見えたら縮め、全部隠れたら戻す。境目を1か所にすると、そこで指を止めたときに行き来してちらつく
+      const x=entries.at(-1);
+      if(x.intersectionRatio>=.98)document.body.classList.add('is-quick-seen');
+      else if(!x.isIntersecting)document.body.classList.remove('is-quick-seen');
+    },{root:byId('center'),threshold:[0,.98]}).observe(composer);
     composer.addEventListener('submit',e=>{e.preventDefault();quickSave()});
     composer.addEventListener('click',e=>{
       const tag=e.target.closest('[data-quick-tag]');

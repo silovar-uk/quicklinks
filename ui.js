@@ -1239,6 +1239,7 @@ toast = function (message, opt = {}) {
   clearTimeout(toast.t);
   el.innerHTML = `<span class="msg">${escapeHtml(message)}${opt.hint ? `<span class="hint">${escapeHtml(opt.hint)}</span>` : ''}</span>${opt.action ? `<button type="button">${escapeHtml(opt.action.label)}</button>` : ''}`;
   el.hidden = false;
+  $('syncResult')?.classList.add('is-compact'); // 同じ場所に出ている同期の結果は、小さな札にして譲る
   if (opt.action) el.querySelector('button').onclick = () => { el.hidden = true; opt.action.fn(); };
   toast.t = setTimeout(() => { el.hidden = true; }, opt.ms || 2200);
 };

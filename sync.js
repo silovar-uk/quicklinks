@@ -1138,7 +1138,7 @@
   function scheduleAutoSync() {
     clearTimeout(autoSyncTimer);
     autoSyncTimer = setTimeout(() => {
-      if (meta.enabled && meta.dirty && !meta.syncing && !syncQueued) runSync();
+      if (meta.enabled && meta.dirty && !meta.syncing && !syncQueued) runSync(undefined, true);
     }, 140);
   }
 
@@ -1291,23 +1291,26 @@
     if (c.deleted) p.push('思ったこと−' + c.deleted);
     return p.join(' / ') || '変更なし';
   }
-  function showResult(r, pendingLocalChanges) {
+  function showResult(r, pendingLocalChanges, auto) {
     if(!meta.syncing) refreshMetaFromStorage();
     meta.history=[{at:now(),count:state.items.length,result:r},...(Array.isArray(meta.history)?meta.history:[])].slice(0,10);
     try {saveMeta();}catch(_){}
     let n = document.getElementById('syncResult');
-    if (!n) { n=document.createElement('div'); n.id='syncResult'; n.className='quick-sync-result'; document.body.appendChild(n); }
-    n.innerHTML = '<strong>✓ ' + (pendingLocalChanges ? '同期済み・続きも反映します' : '同期完了') + '</strong><span>この端末 → 共有　' + esc(resultText(r.localToShared)) + '</span><span>共有 → この端末　' + esc(resultText(r.sharedToLocal)) + '</span>' + (pendingLocalChanges ? '<span>同期中に行った変更は消さず、続けて同期します。</span>' : '');
+    if (!n) { n=document.createElement('div'); n.id='syncResult'; n.className='quick-sync-result'; n.setAttribute('role','status'); document.body.appendChild(n); }
+    n.innerHTML = '<strong>✓ ' + (pendingLocalChanges && !auto ? '同期済み・続きも反映します' : '同期完了') + '</strong><span>この端末 → 共有　' + esc(resultText(r.localToShared)) + '</span><span>共有 → この端末　' + esc(resultText(r.sharedToLocal)) + '</span>' + (pendingLocalChanges ? '<span>同期中に行った変更は消さず、続けて同期します。</span>' : '');
     if(recoveryGroups().length){const warning=document.createElement('span');warning.textContent='要確認の旧形式データ '+recoveryGroups().length+'件を保持中（管理から一括復帰可能）';n.appendChild(warning);}
-    n.classList.add('show'); clearTimeout(n._t); n._t=setTimeout(() => n.classList.remove('show'), 3500);
+    // 自動の同期と、ほかの知らせが出ているときは小さな札にする。くわしい結果は、自分で同期したときに出す
+    const compact=!!auto || !document.getElementById('toast').hidden;
+    n.classList.toggle('is-compact', compact);
+    n.classList.add('show'); clearTimeout(n._t); n._t=setTimeout(() => n.classList.remove('show'), compact ? 1800 : 3500);
   }
   function handleError(e) {
     if (e.code === 'SYNC_CONFLICT') showConflicts(e.conflicts || []);
     else toast(e.message || '同期できませんでした');
   }
-  async function runSync(choices) {
+  async function runSync(choices, auto) {
     if (meta.syncing || syncQueued) return;
-    try { const r=await syncNow(choices); showResult(r.result, r.pendingLocalChanges); }
+    try { const r=await syncNow(choices); showResult(r.result, r.pendingLocalChanges, auto); }
     catch (e) { handleError(e); }
     renderSyncUi();
   }
