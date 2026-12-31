@@ -131,7 +131,8 @@ function rebaseLocalRecords(base,local,stored) {
     if(!b) { result.push(l); continue; }
     const item={...r};
     for(const key of new Set([...Object.keys(b),...Object.keys(l)])) {
-      if(l[key]!==undefined&&!equalLocal(l[key],b[key])) item[key]=l[key];
+      if(key==='phrase' && l.phrase && r.phrase && !equalLocal(l.phrase,b.phrase)) item.phrase=QLPhrases.merge(l.phrase,r.phrase);
+      else if(l[key]!==undefined&&!equalLocal(l[key],b[key])) item[key]=l[key];
     }
     result.push(item);
   }
@@ -267,6 +268,7 @@ function normalizeLinkItems(list) {
       const favoriteType = item.favoriteType || (item.isFavorite ? 'normal' : 'none');
       return {
         id: String(item.id || uid('link')),
+        ...(item.phrase ? QLPhrases.field(item.phrase) : {}),
         title: String(item.title || '無題'),
         url: String(item.url || ''),
         projectName: String(item.projectName || '未分類').trim() || '未分類',
@@ -306,6 +308,7 @@ function normalizePromptItems(list) {
 }
 
 function getLinkKey(item) {
+  if (item.phrase) return QLPhrases.key(item.phrase);
   return [
     String(item.url || '').trim(),
     normalizeSpaces(item.title),
@@ -355,6 +358,7 @@ function mergeLink(base, incoming) {
   const favoriteType = pickFavoriteType(base.favoriteType, incoming.favoriteType);
   return {
     ...base,
+    ...(base.phrase ? {phrase:QLPhrases.merge(base.phrase,incoming.phrase)} : {}),
     addedAt: pickEarlier(base.addedAt, incoming.addedAt),
     updatedAt: pickLater(base.updatedAt, incoming.updatedAt),
     lastClickedAt: pickLater(base.lastClickedAt, incoming.lastClickedAt),
@@ -672,6 +676,7 @@ function xTitleParts(title,url) {
 }
 // 保存データはそのまま。表示するときだけ、Xの自動タイトルなどを整える
 function view(item) {
+  if (item.phrase) return {title:item.title,desc:item.description,sourceLabel:'例文',kind:'quick',src:'例文',by:''};
   let title = String(item.title || '').trim(), by = '', desc = String(item.note || visiblePageDescription(item) || '').trim(), m;
   const s = sourceOf(item.url);
   let sourceLabel = s.src;
@@ -770,13 +775,14 @@ function passesDrawer(item, drawer, kind) {
   if (drawer === 'UNOPENED' && deckLinkCount(item) > 0) return false;
   if (drawer === 'FAV' && !isFavorite(item)) return false;
   if (!['ALL', 'UNOPENED', 'FAV'].includes(drawer) && (item.projectName || '未分類') !== drawer) return false;
-  const k = sourceOf(item.url).kind;
+  const k = item.phrase ? 'quick' : sourceOf(item.url).kind;
   if (kind === 'quick' && k !== 'quick') return false;
   if (kind === 'deep' && k !== 'deep') return false;
   return true;
 }
 
 function deckWeight(item, t) {
+  if (item.phrase) return item.phrase.rating === 'again' ? 6 : item.phrase.rating === 'known' ? 0.3 : 1;
   const age = (t - timeValue(item.addedAt)) / DAY;
   const opened = deckLinkCount(item) > 0;
   const tool = sourceOf(item.url).kind === 'tool';
@@ -808,7 +814,8 @@ function memoriesOf(pool, t) {
 function deck(drawer, kind) {
   const key = `${drawer}|${kind}`;
   const t = Date.now();
-  const poolIds = new Set(state.items.filter(item => !item.archived && passesDrawer(item, drawer, kind)).map(item => item.id));
+  const poolIds = new Set(state.items.filter(item => !item.archived && passesDrawer(item, drawer, kind)
+    && !(drawer === 'ALL' && item.phrase?.rating === 'known' && dayKey(item.phrase.ratedAt) !== dayKey(t) && t - item.phrase.ratedAt < 7 * DAY)).map(item => item.id));
   let entry = MK.decks[key];
   if (entry) {
     const filtered = entry.order.filter(id => poolIds.has(id));
@@ -940,7 +947,7 @@ function canonicalUrl(value) {
 function findDuplicate(url) {
   const key = canonicalUrl(url);
   if (!key) return null;
-  return state.items.find(item => canonicalUrl(item.url) === key) || null;
+  return state.items.find(item => !item.phrase && canonicalUrl(item.url) === key) || null;
 }
 
 function cleanText(value, max = 0) {
@@ -1116,6 +1123,7 @@ function isVerifiedXPostDescription(item) {
     normalizeFetchedDescription(item.url, item.description) && !looksSuspicious({description:item.description}));
 }
 function needsLinkDescriptionRepair(item) {
+  if (item?.phrase) return false;
   if (xPostIdentity(item?.url)) return !isVerifiedXPostDescription(item);
   return needsDescriptionRepair(item?.description, item?.title);
 }
@@ -1936,7 +1944,7 @@ async function fetchPageMetadata(url, { signal, bulk = false, force = false } = 
 function careCandidates() {
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   const excluded = new Set(Object.keys(RF.failed || {}).filter(id => timeValue(RF.failed[id]) >= cutoff));
-  const active = state.items.filter(item => !item.archived && sourceOf(item.url).src !== '復元待ち');
+  const active = state.items.filter(item => !item.phrase && !item.archived && sourceOf(item.url).src !== '復元待ち');
   const need = active.filter(item => (needsVideoRepair(item) || needsLinkDescriptionRepair(item) || looksPlaceholder(item.title, item.url) || (myEssaysArticleRoute(item.url) && item.descriptionSource !== 'article-catalog')) && !excluded.has(item.id));
   return {
     fetchable: need.filter(item => !isLoginHost(item.url)),

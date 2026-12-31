@@ -19,7 +19,7 @@ globalThis.SaveGuard = (() => {
     if (!list.length) return;
     let stored = [];
     try { stored = readRawLibrary()?.items || []; } catch { return; }
-    const known = new Set(stored.map(x => canonicalUrl(x.url)));
+    const known = new Set(stored.filter(x=>!x.phrase).map(x => canonicalUrl(x.url)));
     const rest = list.filter(e => !known.has(canonicalUrl(e.url)));
     if (rest.length !== list.length) write(rest);
   }

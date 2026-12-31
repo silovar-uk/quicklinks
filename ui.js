@@ -201,6 +201,7 @@ function recoveryGptLink(item, cls='btn') {
 }
 /* ============ めくる束 ============ */
 function cardHtml(item, i, cur, mem) {
+  if (item?.phrase) return QLPhrases.card(item,i,cur);
   const v = view(item), r = reasonOf(item, mem);
   return `<article class="card${i === cur ? ' is-current' : ''}" data-id="${escapeHtml(item.id)}" data-index="${i}" aria-label="${i + 1}枚目">
     <div class="card-meta"><span class="src">${escapeHtml(v.sourceLabel)}</span>${tagBtnHtml(item)}<span class="card-reason${r.hot ? ' hot' : ''}">${escapeHtml(r.text)}</span></div>
@@ -229,7 +230,7 @@ function fillDeck(pos) {
   return filled;
 }
 function renderDeck() {
-  const show = U.view === 'links' && !U.query.trim() && !narrowed();
+  const show = U.view === 'links' && !U.query.trim() && (!narrowed() || state.items.some(x=>x.phrase && x.projectName === U.drawer));
   $('deck').hidden = !show;
   if (!show) return;
   const mk = deck(U.drawer, U.kind);
@@ -276,7 +277,7 @@ function passesUi(item) {
   if (U.drawer === 'UNOPENED' && Number(item.clickCount || 0) > 0) return false;
   if (U.drawer === 'FAV' && !isFavorite(item)) return false;
   if (!['ALL', 'UNOPENED', 'FAV'].includes(U.drawer) && (item.projectName || '未分類') !== U.drawer) return false;
-  const k = sourceOf(item.url).kind;
+  const k = item.phrase ? 'quick' : sourceOf(item.url).kind;
   if (U.kind === 'quick' && k !== 'quick') return false;
   if (U.kind === 'deep' && k !== 'deep') return false;
   return true;
@@ -1289,6 +1290,7 @@ function letGo(id) {
 /* ============ 詳細シート ============ */
 function currentDeckMem() { return deck(U.drawer, U.kind).mem || {}; }
 function linkDetail(item) {
+  if (item.phrase) return QLPhrases.detail(item);
   const v = view(item), r = reasonOf(item, currentDeckMem()), c = Number(item.clickCount || 0), pageDesc=visiblePageDescription(item);
   return `<div class="d"><div class="d-top"><div class="d-tagrow"><span class="d-cat">${escapeHtml(v.sourceLabel)}${isFavorite(item) ? '・★' : ''}</span>${tagBtnHtml(item)}</div>${v.postText && !v.customTitle ? '' : `<h2>${escapeHtml(v.title)}</h2>`}${v.by ? `<div class="d-facts"><span>${escapeHtml(v.by)}</span></div>` : ''}<div class="d-facts"><span>${escapeHtml(formatDate(item.addedAt))}に保存(${escapeHtml(r.text)})</span><span>${c ? `${c}回開いた` : 'まだ開いていない'}</span></div></div>
     ${v.postText ? `<p class="d-note x-full">${escapeHtml(v.postText)}</p>` : ''}
@@ -1808,7 +1810,7 @@ function applyDiff() {
   toast('フォームに反映しました。自分メモはそのままです');
 }
 function handleBookmarklet(bm) {
-  const dup = state.items.find(i => canonicalUrl(i.url) === canonicalUrl(bm.url));
+  const dup = state.items.find(i => !i.phrase && canonicalUrl(i.url) === canonicalUrl(bm.url));
   if (!dup) {
     $('fTitle').value = bm.title; F.autoTitle = bm.title;
     setDescriptionField(normalizeFetchedDescription(bm.url, bm.description), 'bookmarklet');
@@ -2472,6 +2474,7 @@ document.addEventListener('click', e => {
     if (window.QLThoughts?.handleDeckCard?.(e, card, setPos)) return;
     const id = card.dataset.id, idx = Number(card.dataset.index);
     if (t.closest('[data-open]')) { setPos(idx); return; }
+    if (card.classList.contains('phrase-card') && QLPhrases.act(card,t)) return;
     if (t.closest('[data-letgo]')) { letGo(id); return; }
     if (t.closest('[data-refetch]')) { detailAction('refetch','link',id); return; }
     if (t.closest('[data-more]')) { openDetail('link', id); return; }

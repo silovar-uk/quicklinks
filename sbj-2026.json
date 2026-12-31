@@ -1,0 +1,187 @@
+{
+  "schemaVersion": "quicklinks-phrases-v1",
+  "lang": "en-US",
+  "url": "https://www.sportsbusinessjournal.com/Articles/2026/12/30/sports-sets-new-record-with-99-of-the-100-most-watched-telecasts-of-2026/",
+  "examples": [
+    {
+      "expression": "account for",
+      "sentence": "Sports accounted for 99 of the top 100 broadcasts.",
+      "focus": "accounted for",
+      "meaning": "〜を占める",
+      "translation": "上位100番組のうち99本をスポーツが占めた。",
+      "tip": "全体のうちどれだけかを、数や割合で示す。",
+      "extra": "Season tickets account for half of our sales.",
+      "extraJa": "売上の半分をシーズンチケットが占めています。"
+    },
+    {
+      "expression": "by far",
+      "sentence": "The NFL had by far the most games on the list.",
+      "focus": "by far",
+      "meaning": "圧倒的に",
+      "translation": "ランク入りした試合数はNFLが断トツで多かった。",
+      "tip": "最上級の前で、2位との差の大きさを強調する。",
+      "extra": "Friday was by far our busiest day.",
+      "extraJa": "金曜日が飛び抜けて忙しい日でした。"
+    },
+    {
+      "expression": "take up",
+      "sentence": "World Cup games took up a fifth of the list.",
+      "focus": "took up",
+      "meaning": "〜を占める",
+      "translation": "ワールドカップの試合がランキングの5分の1を占めた。",
+      "tip": "時間やスペースを使う場面にも応用できる。",
+      "extra": "Approvals took up most of the morning.",
+      "extraJa": "承認作業で午前中の大半が過ぎました。"
+    },
+    {
+      "expression": "bring in",
+      "sentence": "The World Cup brought in audiences as large as the NFL’s.",
+      "focus": "brought in",
+      "meaning": "〜を呼び込む",
+      "translation": "ワールドカップはNFLに匹敵する数の視聴者を集めた。",
+      "tip": "人を集めるほか、収益を生む意味でも使える。",
+      "extra": "Did the offer bring in any new fans?",
+      "extraJa": "今回の特典で新しいファンを呼び込めましたか。"
+    },
+    {
+      "expression": "crack the top 100",
+      "sentence": "The Kentucky Derby easily cracked the top 100.",
+      "focus": "cracked the top 100",
+      "meaning": "トップ100に食い込む",
+      "translation": "ケンタッキーダービーは難なくトップ100入りした。",
+      "tip": "crack the top ten ならトップ10入りする。",
+      "extra": "Our app finally cracked the top 100.",
+      "extraJa": "私たちのアプリがついにトップ100入りしました。"
+    },
+    {
+      "expression": "fall off the list",
+      "sentence": "The parade fell off the list this year.",
+      "focus": "fell off the list",
+      "meaning": "ランキングから外れる",
+      "translation": "今年はパレードがランキングから姿を消した。",
+      "tip": "fall の過去形は fell。以前は入っていたことを示す。",
+      "extra": "Why did that venue fall off the list?",
+      "extraJa": "あの会場が候補から外れた理由は何ですか。"
+    },
+    {
+      "expression": "a shoo-in for",
+      "sentence": "The parade is usually a shoo-in for the top 50.",
+      "focus": "a shoo-in for",
+      "meaning": "〜に入るのがほぼ確実なもの",
+      "translation": "例年ならパレードのトップ50入りはほぼ確実だ。",
+      "tip": "人にも使える。綴りは shoe ではなく shoo。",
+      "extra": "She’s a shoo-in for the award.",
+      "extraJa": "彼女の受賞はほぼ間違いないでしょう。"
+    },
+    {
+      "expression": "well outside",
+      "sentence": "The delayed parade finished well outside the top 100.",
+      "focus": "well outside",
+      "meaning": "〜から大きく外れて",
+      "translation": "延期されたパレードはトップ100に遠く及ばなかった。",
+      "tip": "well が outside を強める。予算や範囲にも使える。",
+      "extra": "That quote is well outside our budget.",
+      "extraJa": "その見積もりは予算を大幅に超えています。"
+    },
+    {
+      "expression": "end up being",
+      "sentence": "It ended up being their last World Cup broadcast.",
+      "focus": "ended up being",
+      "meaning": "結果的に〜となる",
+      "translation": "結局、それが彼らにとって最後のワールドカップ中継になった。",
+      "tip": "最初は分からなかった結末を振り返る言い方。",
+      "extra": "The pilot ended up being our biggest project.",
+      "extraJa": "試験導入が結果的に最大の案件になりました。"
+    },
+    {
+      "expression": "grab a spot",
+      "sentence": "The Winter Olympics grabbed two spots on the list.",
+      "focus": "grabbed two spots",
+      "meaning": "枠を獲得する",
+      "translation": "冬季五輪はランキングで2枠を獲得した。",
+      "tip": "枠が複数なら spots。場所や出場枠にも使う。",
+      "extra": "We grabbed a spot at the trade show.",
+      "extraJa": "展示会の出展枠を確保しました。"
+    },
+    {
+      "expression": "must-have content",
+      "sentence": "Live sports are must-have content for streaming services.",
+      "focus": "must-have content",
+      "meaning": "欠かせないコンテンツ",
+      "translation": "スポーツの生中継は配信事業者にとって欠かせない。",
+      "tip": "must-have は名詞の前に置いて「必須の」を表す。",
+      "extra": "What counts as must-have content for our fans?",
+      "extraJa": "ファンにとって欠かせないコンテンツは何でしょうか。"
+    },
+    {
+      "expression": "a dominant force",
+      "sentence": "The NFL remained a dominant force on American TV.",
+      "focus": "a dominant force",
+      "meaning": "圧倒的な存在",
+      "translation": "米国のテレビでNFLは引き続き圧倒的な存在だった。",
+      "tip": "remain はその地位が続いていることを示す。",
+      "extra": "Is our brand still a dominant force in this market?",
+      "extraJa": "この市場で当社ブランドは今も圧倒的な存在でしょうか。"
+    },
+    {
+      "expression": "compile a list",
+      "sentence": "The reporters compiled a list of the most-watched shows.",
+      "focus": "compiled a list",
+      "meaning": "情報を集めて一覧にする",
+      "translation": "記者たちは視聴者数の多い番組を一覧にまとめた。",
+      "tip": "複数の情報を集めて整理する過程を含む。",
+      "extra": "Could you compile a list of potential partners?",
+      "extraJa": "提携候補のリストを作ってもらえますか。"
+    },
+    {
+      "expression": "further strengthen",
+      "sentence": "These figures could further strengthen the case for live sports.",
+      "focus": "further strengthen",
+      "meaning": "さらに強める",
+      "translation": "この数字はスポーツ生中継の重要性をさらに裏付けそうだ。",
+      "tip": "strengthen the case for は、ある提案を支持する根拠を強めること。",
+      "extra": "This deal will further strengthen our local ties.",
+      "extraJa": "今回の契約で地域とのつながりがさらに深まります。"
+    },
+    {
+      "expression": "depending on",
+      "sentence": "The final count may change depending on the Christmas figures.",
+      "focus": "depending on",
+      "meaning": "〜次第で",
+      "translation": "クリスマスの視聴者数次第で、最終的な本数は変わりうる。",
+      "tip": "後ろに結果を左右する条件を置く。",
+      "extra": "We may open another gate depending on demand.",
+      "extraJa": "需要に応じてゲートをもう一つ開ける可能性があります。"
+    },
+    {
+      "expression": "due to",
+      "sentence": "The parade was called off due to bad weather.",
+      "focus": "due to",
+      "meaning": "〜が原因で",
+      "translation": "パレードは悪天候で中止になった。",
+      "tip": "due to の直後には原因を表す名詞を置く。",
+      "extra": "The kickoff was delayed due to heavy rain.",
+      "extraJa": "大雨でキックオフが遅れました。"
+    },
+    {
+      "expression": "well before",
+      "sentence": "Election coverage began well before prime time.",
+      "focus": "well before",
+      "meaning": "〜よりずっと前に",
+      "translation": "選挙特番はゴールデンタイムよりずっと前に始まった。",
+      "tip": "反対に、ずっと後なら well after。",
+      "extra": "Please send the draft well before the meeting.",
+      "extraJa": "会議まで十分に余裕を持って草案を送ってください。"
+    },
+    {
+      "expression": "bring down the overall average",
+      "sentence": "Late-night hours bring down the overall average.",
+      "focus": "bring down the overall average",
+      "meaning": "全体の平均を押し下げる",
+      "translation": "深夜の時間帯が全体の平均を押し下げる。",
+      "tip": "何が平均を下げたかを主語にして説明できる。",
+      "extra": "Low weekday attendance brought down the overall average.",
+      "extraJa": "平日の来場者数の少なさが全体平均を押し下げました。"
+    }
+  ]
+}
