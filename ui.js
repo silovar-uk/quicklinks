@@ -67,13 +67,46 @@ function tagRank(kind,name,key) {
   if(k.startsWith(key)||keys.some(v=>v.startsWith(key))||romans.some(v=>v.startsWith(key)))return 2;
   return k.includes(key)||keys.some(v=>v.includes(key)) ? 3 : 4;
 }
+function categoryTile(name,count,aliases,attrs,classes='') {
+  const h=escapeHtml;
+  return `<button type="button" class="tag category-tile ${classes}" ${attrs} style="${tileStyle(name)}" aria-label="${h(name)} ${count}件${aliases?' 別名 '+h(aliases):''}">
+    <span class="nm">${capHtml(name)}</span><span class="n">${count}件</span>
+    ${aliases?`<small class="alias-line">${h(aliases)}</small>`:''}</button>`;
+}
 function orgHtml(kind = 'links') {
-  const c = organizerConfig[kind];
-  const list = c.names().map(n => [n, c.count(n)]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
-  const canDrag = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
-  const label = c.label;
-  return `<div class="org-head" id="organizer"><b>${escapeHtml(label)}を整理</b><span>${list.length}個${canDrag ? `・つかんで別の${escapeHtml(label)}へ重ねると統合` : ''}</span><div class="m-row"><button class="btn" type="button" data-org-done>完了</button><button class="btn" type="button" data-ce-open="${kind}">一括編集</button><button class="btn" type="button" data-tidy-open="${kind}">まとめて整理</button></div></div>` +
-    list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
+  const c=organizerConfig[kind], h=escapeHtml;
+  const list=c.names().map(n=>[n,c.count(n)]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ja'));
+  const drag=window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+  return `<div class="org-head" id="organizer"><b>${h(c.label)}を整理</b>
+    <div class="m-row"><button class="btn" type="button" data-org-done>完了</button><button class="btn" type="button" data-ce-open="${kind}">一括編集</button><button class="btn" type="button" data-tidy-open="${kind}">まとめて整理</button></div>
+    <input class="inp org-find" type="search" autocomplete="off" placeholder="名前・よみ・別名で探す" aria-label="${h(c.label)}を名前・よみ・別名で探す">
+    <span><span data-org-total role="status">${list.length}個</span>・タップで編集${drag?'・重ねて統合':''}</span></div>
+    <div class="category-grid">${list.map(([name,count])=>`<div class="org-row" data-org="${h(name)}" data-category-kind="${kind}">
+      ${categoryTile(name,count,categoryAliases(kind,name),`data-org-more="${h(name)}" data-org-kind="${kind}" ${drag?'draggable="true"':''}`,drag?'org-more org-drag':'org-more')}
+    </div>`).join('')}</div>`;
+}
+function filterOrganizer(root,kind){
+  const input=root.querySelector('.org-find');
+  const key=tagKey(input.value);
+  let count=0;
+  for(const row of root.querySelectorAll('[data-org]')){
+    const rank=key ? tagRank(kind,row.dataset.org,key) : 0;
+    row.hidden=rank===4;
+    row.style.order=rank;
+    if(!row.hidden)count++;
+  }
+  root.querySelector('[data-org-total]').textContent=count ? count+'個' : '該当なし';
+}
+function refreshOrganizer(kind){
+  const root=$('catSheet').open ? $('catMenu') : U.organize ? $('rail') : null;
+  const find=root?.querySelector('.org-find')?.value||'';
+  const top=root?.scrollTop||0;
+  render();
+  if(!root)return;
+  if(root===$('catMenu')){root.innerHTML=orgHtml(kind);bindOrganizerDrag(root,kind);}
+  root.querySelector('.org-find').value=find;
+  filterOrganizer(root,kind);
+  root.scrollTop=top;
 }
 function renderRail() {
   const cur = currentRailKey();
@@ -2114,6 +2147,25 @@ const aliasHints = new Map([
   ['仕事術','効率化 生産性'],['プロンプト','指示文 prompt'],['メモ','備忘録 note'],
   ['議事録','会議 meeting'],['ニュース','news 報道'],['経済','economy'],['趣味','hobby']
 ]);
+function bindAliasHints(hints,other,getName){
+    function suggest(){
+      const n=normalizeSpaces(getName()), used=new Set([n,...splitAliases(other.value)].map(tagKey));
+      const choices=new Set();
+      for(const [word,values] of aliasHints) if(tagKey(n).includes(tagKey(word)))
+        for(const v of values.split(' ')) if(!used.has(tagKey(v))) choices.add(v);
+      hints.hidden=!choices.size;
+      hints.innerHTML=choices.size ? '候補 '+[...choices].map(v=>`<button type="button" data-hint="${escapeHtml(v)}">＋ ${escapeHtml(v)}</button>`).join('') : '';
+    }
+    hints.onclick=e=>{
+      const btn=e.target.closest('[data-hint]');
+      if(!btn)return;
+      other.value=[...splitAliases(other.value),btn.dataset.hint].join('、');
+      other.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    other.addEventListener('input',suggest);
+    suggest();
+    return suggest;
+}
 function openCategoryEditor(kind) {
   refreshLocalLibrary();
   const config=organizerConfig[kind], dialog=$('categoryEditor'), list=$('ceList');
@@ -2136,20 +2188,7 @@ function openCategoryEditor(kind) {
     const row={el,name,count,title,reading,other,manual,aliases};
     const resize=()=>{other.style.height='auto';other.style.height=Math.max(40,other.scrollHeight+2)+'px';};
     row.resize=resize;
-    function suggest(){
-      const n=normalizeSpaces(title.value), used=new Set([n,...splitAliases(other.value)].map(tagKey));
-      const choices=new Set();
-      for(const [word,values] of aliasHints) if(tagKey(n).includes(tagKey(word)))
-        for(const v of values.split(' ')) if(!used.has(tagKey(v))) choices.add(v);
-      hints.hidden=!choices.size;
-      hints.innerHTML=choices.size ? '候補 '+[...choices].map(v=>`<button type="button" data-hint="${h(v)}">＋ ${h(v)}</button>`).join('') : '';
-    }
-    hints.onclick=e=>{
-      const btn=e.target.closest('[data-hint]');
-      if(!btn)return;
-      other.value=[...splitAliases(other.value),btn.dataset.hint].join('、');
-      other.dispatchEvent(new Event('input',{bubbles:true}));
-    };
+    const suggest=bindAliasHints(hints,other,()=>title.value);
     function updateMode(){
       el.querySelector('[data-mode]').textContent=row.manual?'手動':'自動';
       reading.placeholder=guessReading(title.value)||'自動';
@@ -2159,8 +2198,8 @@ function openCategoryEditor(kind) {
       updateMode();suggest();
     };
     reading.oninput=()=>{row.manual=hira(normalizeSpaces(reading.value));updateMode();};
-    other.oninput=()=>{resize();suggest();};
-    suggest();updateMode();
+    other.oninput=resize;
+    updateMode();
     return row;
   });
   function values(r){
@@ -2176,20 +2215,34 @@ function openCategoryEditor(kind) {
     $('ceSave').disabled=!n;
     $('ceSave').textContent=n ? n+'件を保存' : 'まとめて保存';
   }
+  const tiles=$('ceTiles'), expand=$('ceExpand');
+  let selected=null;
   function display(){
     const key=tagKey(query.value);
     const missing=r=>Number(!r.manual)+Number(!splitAliases(r.other.value).length);
     const alpha=(a,b)=>(a.reading.value||a.reading.placeholder).localeCompare(b.reading.value||b.reading.placeholder,'ja');
-    const shown=rows.filter(r=>!key || [r.title.value,r.reading.value,r.other.value].some(v=>tagKey(v).includes(key)) || tagKey(romanKana(r.reading.value)).startsWith(key));
+    const shown=rows.filter(r=>!key || [r.title.value,r.reading.value,r.other.value].some(v=>tagKey(v).includes(key)) || tagKey(romanKana(r.reading.value)).startsWith(key) || (!changed(r)&&tagRank(kind,r.name,key)<4));
     shown.sort((a,b)=>(order.value==='count'?b.count-a.count:order.value==='missing'?missing(b)-missing(a):0)||alpha(a,b));
-    list.replaceChildren(...shown.map(r=>r.el));
+    const active=shown.includes(selected)?selected:shown.length===1?shown[0]:null;
+    const scroll=tiles.scrollTop;
+    tiles.innerHTML=shown.map((r,i)=>categoryTile(r.title.value||r.name,r.count,r.other.value,`data-jump="${i}" aria-pressed="${active===r}"`)).join('');
+    tiles.scrollTop=scroll;
+    [...tiles.children].forEach((tile,i)=>tile.boundRow=shown[i]);
+    tiles.onclick=e=>{
+      const tile=e.target.closest('[data-jump]');
+      if(!tile)return;
+      selected=shown[Number(tile.dataset.jump)];
+      display();
+      list.scrollTop=0;
+    };
+    expand.hidden=!selected;
+    list.replaceChildren(...(active?[active]:shown).map(r=>r.el));
     if(!shown.length)list.textContent='該当する分類がありません';
-    const heights=shown.map(r=>Math.max(40,r.other.scrollHeight+2));
-    shown.forEach((r,i)=>r.other.style.height=heights[i]+'px');
+    for(const r of active?[active]:shown)r.resize();
     list.scrollTop=0;
   }
   function warn(text,row){
-    if(row){query.value='';display();row.title.focus();row.el.scrollIntoView({block:'center'});}
+    if(row){query.value='';selected=row;display();row.title.focus();row.el.scrollIntoView({block:'center'});}
     message.textContent=text;message.hidden=false;
   }
   function commit(){
@@ -2234,19 +2287,30 @@ function openCategoryEditor(kind) {
     if(kind==='links'){U.drawer=rename(U.drawer);U.born=rename(U.born);}
     notifyContentChanged('category-batch');
     closeSheet(dialog);
-    if($('catSheet').open){$('catMenu').innerHTML=orgHtml(kind);bindOrganizerDrag($('catMenu'),kind);}
-    render();
+    refreshOrganizer(kind);
     toast(edits.length+'件の分類を保存しました');
   }
   $('ceHeading').textContent=config.label+'を一括編集';
   query.value='';order.value='count';
-  query.oninput=display;order.onchange=display;
-  list.oninput=status;
+  expand.onclick=()=>{selected=null;display();};
+  query.oninput=order.onchange=()=>{selected=null;display();tiles.scrollTop=0;};
+  list.oninput=e=>{
+    status();
+    const tile=[...tiles.children].find(t=>t.boundRow.el.contains(e.target));
+    if(!tile)return;
+    const r=tile.boundRow, n=r.title.value||r.name;
+    tile.querySelector('.nm').innerHTML=capHtml(n);
+    const color=getProjectColor(n);
+    tile.style.cssText=`--c:${color.border};--bg:${color.bg};--tx:${color.text}`;
+    tile.querySelector('.alias-line')?.remove();
+    if(r.other.value)tile.insertAdjacentHTML('beforeend',`<small class="alias-line">${h(r.other.value)}</small>`);
+    tile.setAttribute('aria-label',[n,r.count+'件',r.other.value].join(' '));
+  };
   $('ceSave').onclick=commit;
   $('ceCancel').onclick=()=>closeSheet(dialog);
   dialog.onclose=()=>{
-    list.replaceChildren();
-    query.oninput=order.onchange=list.oninput=$('ceSave').onclick=$('ceCancel').onclick=dialog.onclose=null;
+    tiles.replaceChildren();list.replaceChildren();
+    tiles.onclick=expand.onclick=query.oninput=order.onchange=list.oninput=$('ceSave').onclick=$('ceCancel').onclick=dialog.onclose=null;
   };
   status();showSheet(dialog);display();
 }
@@ -2259,26 +2323,35 @@ function openOrganizerActions(kind, name) {
   $('actionMenu').innerHTML = `
     <form id="kanaEdit">
       <label for="kanaInput">読み仮名 <small>${state.readings?.[readingId(kind,name)]?.value ? '手動' : '自動推定'}</small></label>
-      <div><input id="kanaInput" class="inp" maxlength="120" autocomplete="off" value="${escapeHtml(categoryReading(kind,name))}"><button type="submit">保存</button></div>
+      <input id="kanaInput" class="inp" maxlength="120" autocomplete="off" value="${escapeHtml(categoryReading(kind,name))}">
       <small>カタカナでも検索できます。空欄で保存すると自動に戻ります。</small>
+      <label for="orgAlias">別名</label>
+      <textarea class="inp" id="orgAlias" rows="2" placeholder="「、」で複数登録">${escapeHtml(categoryAliases(kind,name))}</textarea>
+      <div class="ce-hints" id="orgHints"></div>
+      <button type="submit" class="btn primary">保存</button>
     </form>
     <button type="button" data-org-action="rename">名前を変更</button>
     <button type="button" data-org-action="merge" ${canMerge ? '' : 'disabled'}>別の${label}に統合</button>
     ${count === 0 ? `<button type="button" class="danger" data-org-action="delete">この${label}を削除</button>` : ''}
     <button type="button" data-org-action="cancel">閉じる</button>`;
   showSheet($('actionSheet'));
+  const alias=$('orgAlias'), reading=$('kanaInput'), original=reading.value;
+  bindAliasHints($('orgHints'),alias,()=>name);
   $('kanaEdit').onsubmit = e => {
     e.preventDefault();
-    const id=readingId(kind,name), value=hira(normalizeSpaces($('kanaInput').value));
-    const before=state.readings[id];
-    state.readings[id]={value,time:Math.max(Date.now(),(before?.time||0)+1)};
-    try { save(); } catch {
-      if (before) state.readings[id]=before; else delete state.readings[id];
-      return;
+    const before=state.readings;
+    const next={...before};
+    function update(id,value){
+      if(value!==(before[id]?.value||''))next[id]={value,time:Math.max(Date.now(),(before[id]?.time||0)+1)};
     }
+    if(reading.value!==original)update(readingId(kind,name),hira(normalizeSpaces(reading.value)));
+    update(aliasId(kind,name),splitAliases(alias.value).join('、'));
+    state.readings=next;
+    try { save(); } catch {state.readings=before;return;}
     notifyContentChanged('category-reading');
     closeSheet($('actionSheet'));
-    toast(value ? '読み仮名を保存しました' : '自動の読みに戻しました');
+    refreshOrganizer(kind);
+    toast('読み仮名と別名を保存しました');
   };
   $('actionMenu').querySelector('[data-org-action="rename"]').onclick = () => {
     const newName = prompt(`${label}名を変更`, name);
@@ -2288,16 +2361,23 @@ function openOrganizerActions(kind, name) {
     if (organizerConfig[kind].names().includes(trimmed)) { closeSheet($('actionSheet')); openMergeDialog(kind, name, trimmed); return; }
     performRename(kind, name, trimmed);
     closeSheet($('actionSheet'));
-    render();
+    refreshOrganizer(kind);
     toast(`「${name}」を「${trimmed}」へ変更しました`);
   };
   $('actionMenu').querySelector('[data-org-action="merge"]').onclick = () => { closeSheet($('actionSheet')); openMergeDialog(kind, name, ''); };
-  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); closeSheet($('actionSheet')); render(); toast(`「${name}」を削除しました`); });
+  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); closeSheet($('actionSheet')); refreshOrganizer(kind); toast(`「${name}」を削除しました`); });
   $('actionMenu').querySelector('[data-org-action="cancel"]').onclick = () => closeSheet($('actionSheet'));
 }
 function bindOrganizerDrag(root, kind) {
   let dragging = null;
-  root.querySelectorAll('.org-drag').forEach(handle => {
+  const input=root.querySelector('.org-find');
+  input.oninput=()=>filterOrganizer(root,kind);
+  input.onkeydown=e=>{
+    if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+    const hits=root.querySelectorAll('[data-org]:not([hidden]) [data-org-more]');
+    if(hits.length===1)hits[0].click();
+  };
+  root.querySelectorAll('[data-org-more][draggable]').forEach(handle => {
     handle.addEventListener('dragstart', e => {
       const row = handle.closest('[data-org]');
       dragging = row?.dataset.org || null;

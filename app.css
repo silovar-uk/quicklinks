@@ -800,7 +800,6 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 #catMenu .org-head b{display:none}
 #catMenu .org-head .btn{width:auto;min-height:44px;height:44px;margin:0;padding:0 14px;border:1px solid var(--line2);border-radius:6px;font-size:14px;justify-content:center}
 #catMenu .org-row{min-height:52px;padding:0 6px 0 16px;border-radius:0;border-bottom:1px solid var(--line);font-size:15px;color:var(--ink)}
-#catMenu .org-more{width:44px;min-height:44px;height:44px;padding:0;border:0;justify-content:center;justify-items:center;color:var(--ink2)}
 
 /* 分類の一括編集 */
 .org-head [data-ce-open]{background:var(--key);color:var(--onkey);font-weight:700;border-radius:6px}
@@ -841,3 +840,42 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   .ce-hints{padding-left:0}
   .ce-hints button{min-height:34px}
 }
+
+/* 整理と一括編集で、引き出しと同じ色・頭文字を使う */
+#catMenu{display:block;padding:0 0 env(safe-area-inset-bottom,0px)}
+#catMenu .org-head{position:sticky;top:0;background:var(--sheet);z-index:1;gap:8px;padding:8px 12px}
+#catMenu .org-head .m-row{gap:5px}
+#catMenu .org-head .btn{padding:0 8px;font-size:13px}
+#catMenu .org-head [data-ce-open]{background:var(--key);border-color:var(--key)}
+.org-find{min-width:0;color:var(--ink)}
+.category-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start;padding:12px}
+#catMenu .org-row,#rail .category-grid .org-row{padding:0;margin:0;border:0;min-width:0}
+.category-grid button.category-tile{width:100%;height:100%;min-width:0;min-height:64px;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;justify-content:start;gap:0 5px;padding:7px;border-radius:8px;background:var(--bg);border:1px solid var(--c);color:var(--tx);text-align:left}
+.category-grid .category-tile:is(:hover,:focus-visible,[aria-pressed=true]),.is-drop-target .category-tile{box-shadow:inset 0 0 0 2px var(--accent)}
+.category-tile .nm{display:contents}
+.category-tile .cap{grid-column:1;grid-row:1/3;font:700 32px/1 "Hiragino Mincho ProN","Yu Mincho",serif;color:var(--tx)}
+.category-tile .rest{grid-column:2;align-self:end;white-space:normal;overflow-wrap:anywhere;font-weight:700;font-size:13px;line-height:1.3}
+.category-grid .category-tile .n,#rail .org-row .category-tile .n{grid-column:2;grid-row:2;align-self:start;margin:0;font-size:11px;color:var(--tx)}
+.category-tile .alias-line{grid-column:1/-1;margin-top:4px;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+#rail .category-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:6px}
+#rail .category-tile .cap{font-size:24px}
+#rail .org-head{min-width:0;grid-template-columns:minmax(0,1fr)}
+#ceTiles{max-height:25vh;flex:none;overflow:auto;overscroll-behavior:contain;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));border-bottom:1px solid var(--line)}
+#ceTiles:empty{display:none}
+#ceExpand{margin:6px 12px;align-self:flex-start}
+#ceList{display:block}
+#kanaEdit{display:grid;gap:7px}
+#kanaEdit textarea{min-height:62px}
+#kanaEdit label[for=orgAlias]{margin-top:6px}
+#kanaEdit .ce-hints{display:block;margin:0}
+#kanaEdit .ce-hints button{display:inline-flex;min-height:36px;background:var(--paper);border:0;color:var(--accent)}
+#kanaEdit .primary{background:var(--key);border-radius:8px;justify-content:center;min-height:44px}
+@media(max-width:720px){
+  #ceTiles{grid-template-columns:repeat(3,minmax(0,1fr));max-height:164px}
+  html.keyboard-open #categoryEditor:has(#ceList :focus) :is(#ceTiles,#ceExpand){display:none}
+  html.keyboard-open #ceTiles{max-height:92px}
+  #catMenu .category-grid,#ceTiles{gap:6px;padding:10px}
+}
+@media(max-width:360px){.category-tile .cap{font-size:25px}.category-grid button.category-tile{padding:5px}}
+.category-grid .category-tile.org-more{letter-spacing:normal;justify-items:start}
+.category-grid .category-tile.org-more .alias-line{justify-self:stretch}
