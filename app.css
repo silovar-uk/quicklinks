@@ -795,6 +795,13 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 #kanaEdit button{border:0;color:var(--ink);font-weight:700}
 #kanaEdit small{color:var(--muted);font-size:12px}
 
+/* シートで開く「整理」:ボタンと行を、ほかの画面と同じ形にする(.menu button の下線だけの形を打ち消す) */
+#catMenu .org-head{padding:12px 16px;margin:0;border-bottom:1px solid var(--line)}
+#catMenu .org-head b{display:none}
+#catMenu .org-head .btn{width:auto;min-height:44px;height:44px;margin:0;padding:0 14px;border:1px solid var(--line2);border-radius:6px;font-size:14px;justify-content:center}
+#catMenu .org-row{min-height:52px;padding:0 6px 0 16px;border-radius:0;border-bottom:1px solid var(--line);font-size:15px;color:var(--ink)}
+#catMenu .org-more{width:44px;min-height:44px;height:44px;padding:0;border:0;justify-content:center;justify-items:center;color:var(--ink2)}
+
 /* 分類の一括編集 */
 .org-head [data-ce-open]{background:var(--key);color:var(--onkey);font-weight:700;border-radius:6px}
 #categoryEditor{width:min(920px,96vw);height:min(810px,92dvh);overflow:hidden}
