@@ -21,17 +21,18 @@
 .rail-item{height:34px;padding:0 14px 0 18px;border-radius:0;color:var(--cabink)}
 .rail-item svg,.rail-item .n{color:var(--cabmuted)}
 .rail-item .n,.org-row .n{font-family:var(--plate);font-size:13px}
-.rail-item:hover,.org-row:hover{background:rgba(255,255,255,.08)}
+#rail :is(.rail-item,.org-row):hover{background:rgba(255,255,255,.08)}
 .rail-item[aria-current="true"]{background:var(--key);color:var(--onkey);box-shadow:none;font-weight:700}
 .rail-item[aria-current="true"] :is(svg,.n){color:var(--onkey)}
 .rail-item[aria-current="true"] .dot{box-shadow:0 0 0 1.5px var(--onkey)}
 #rail .rail-item.is-drop-target{box-shadow:inset 0 0 0 2px var(--key)}
 .rail-sep{background:rgba(255,255,255,.18)}
-.org-head{margin-inline:8px;border-color:rgba(255,255,255,.18)}
-.org-head b{color:var(--cabink)}.org-head span{color:var(--cabmuted)}
-.org-row{margin-inline:8px;color:var(--cabink)}
-.org-row :is(.n,.org-drag,.org-more){color:var(--cabmuted)}
-.org-row.is-drop-target{background:var(--cab2)}
+/* 薄い文字は、濃い棚(PCの左)の中だけ。スマホの整理は白いシートに出るので、ふつうの文字色のまま */
+#rail .org-head{margin-inline:8px;border-color:rgba(255,255,255,.18)}
+#rail .org-head b{color:var(--cabink)}#rail .org-head span{color:var(--cabmuted)}
+#rail .org-row{margin-inline:8px;color:var(--cabink)}
+#rail .org-row :is(.n,.org-drag,.org-more){color:var(--cabmuted)}
+#rail .org-row.is-drop-target{background:var(--cab2)}
 
 /* ---------- めくる束:引き出しに立てたカード ---------- */
 .deck-head h2,.lib-head h2{font-size:16px;letter-spacing:0}
