@@ -879,3 +879,12 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 @media(max-width:360px){.category-tile .cap{font-size:25px}.category-grid button.category-tile{padding:5px}}
 .category-grid .category-tile.org-more{letter-spacing:normal;justify-items:start}
 .category-grid .category-tile.org-more .alias-line{justify-self:stretch}
+/* 引き出しの札は長押しで編集。iPhoneの文字選択や吹き出しを出さず、押しているあいだ少し沈める */
+:is(#dTags,#fTags,#fSug) .tag,.strip-chip{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+:is(#dTags,#fTags,#fSug) .tag{transition:scale .12s ease}
+:is(#dTags,#fTags,#fSug,#drawerStrip) .is-holding{scale:.95;transition:scale .4s ease .08s}
+@media(prefers-reduced-motion:reduce){:is(#dTags,#fTags,#fSug,#drawerStrip) .is-holding{scale:none}}
+#kanaEdit .org-name-error{margin:0;color:#b3261e;font-size:13px;flex-wrap:wrap}
+#kanaEdit .org-name-error[hidden]{display:none}
+#kanaEdit .org-name-error .btn{border:1px solid var(--line2);min-height:44px}
+#kanaEdit label[for=kanaInput]{margin-top:6px}
