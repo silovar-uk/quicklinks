@@ -6,7 +6,7 @@ const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const sync=read('sync.js'),core=read('core.js');
 const slice=(s,a,b)=>{const start=s.indexOf(a),end=s.indexOf(b,start);assert.ok(start>=0&&end>start);return s.slice(start,end);};
-const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(core,"function mergeReadings(","function searchLinks(")+slice(core,"function cleanText(","function safeHttpUrl(")+slice(core,"function xPostIdentity(","function makeXPostMetadata(")+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function linkItem(","  function promptItem(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery,linkItem};")();
+const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(core,"function mergeReadings(","function searchLinks(")+slice(core,"function cleanText(","function safeHttpUrl(")+slice(core,"function xPostIdentity(","function makeXPostMetadata(")+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function linkItem(","  function normalizeThoughtTags(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery,linkItem};")();
 const rebase=new Function(slice(core,"function equalLocal(","function rebaseLocalNames(")+"return rebaseLocalRecords")();
 const A={id:"a",title:"A",url:"https://example.com/a",projectName:"未分類",note:"",favoriteType:"none",favoriteExpiry:null}, B={...A,id:"b",title:"B",url:"https://example.com/b"};
 const p=(links,tombstones={links:{},prompts:{},thoughts:{}})=>({links,prompts:[],thoughts:[],projects:[],promptCategories:[],projectColors:{},tombstones});
@@ -52,13 +52,24 @@ test('category reading edits sync independently and resets survive older clients
   const local={...base,readings:{...old,...prompt}};
   const remote={...base,readings:reset};
   const {merged}=f.mergePayload(base,local,remote);
-  assert.deepEqual(merged.readings,{...reset,...prompt});
+  assert.deepEqual(merged.readings,reset); // 廃止したプロンプトの読みは残さない
   assert.deepEqual(f.mergePayload(merged,merged,p([A])).merged.readings,merged.readings);
 });
 
-test('aliases sync separately from readings and stay specific to links or prompts',()=>{
+test('aliases sync separately from readings and stay specific to links',()=>{
   const local={...p([A]),readings:{'aliases:links:調査':{value:'リサーチ、research',time:2}}};
   const remote={...p([A]),readings:{'links:調査':{value:'ちょうさ',time:1},'aliases:prompts:調査':{value:'論文',time:3}}};
   const {merged}=f.mergePayload(null,local,remote);
-  assert.deepEqual(merged.readings,{...local.readings,...remote.readings});
+  assert.deepEqual(merged.readings,{...local.readings,'links:調査':remote.readings['links:調査']});
+});
+
+test('retired prompts vanish from every replica while links stay, and old clients get tombstones',()=>{
+  const withPrompts=(links,...ids)=>({...p(links),prompts:ids.map(id=>({id,title:id,body:'本文',categoryName:'X'})),promptCategories:['X'],recovery:[{kind:'prompts',reason:'duplicate-id',record:{id:'z',body:'本文'}}]});
+  const base=withPrompts([A],'p1'),remote=withPrompts([A,B],'p1','p2'),before=JSON.stringify(remote);
+  const {merged,conflicts}=f.mergePayload(base,p([A]),remote);
+  assert.deepEqual([merged.links.map(x=>x.id),merged.prompts,merged.promptCategories,merged.recovery],[['a','b'],[],[],[]]);
+  assert.deepEqual(Object.keys(merged.tombstones.prompts).sort(),['p1','p2']);
+  assert.equal(conflicts.length,0);
+  assert.ok(!JSON.stringify(merged).includes('本文'));
+  assert.equal(JSON.stringify(remote),before);
 });

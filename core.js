@@ -71,21 +71,15 @@ const state = {
   activeTab: 'links',
   query: '',
   currentProject: 'ALL',
-  currentPromptCategory: 'ALL',
   onlyFavorites: false,
   linkSort: 'recent',
-  promptSort: 'popular',
   viewMode: 'rich',
   linkPage: 1,
-  promptPage: 1,
   linkPerPage: '10',
-  promptPerPage: '10',
   items: [],
   readings: {},
   projects: ['未分類'],
-  projectColors: {},
-  promptMemos: [],
-  promptCategories: ['未分類']
+  projectColors: {}
 };
 
 // A stale browser tab must not replace the entire library with its old snapshot.
@@ -113,12 +107,12 @@ function readRawLibrary() { return globalThis.LibraryStore ? LibraryStore.read()
 function readStoredLibrary() {
   const data=readRawLibrary();
   if (!data) return null;
-  if (!Array.isArray(data.items) || (data.promptMemos!=null && !Array.isArray(data.promptMemos))) throw Error('端末データの形式が不正です');
+  if (!Array.isArray(data.items)) throw Error('端末データの形式が不正です');
   preserveIncompleteLinks(data.items);
   return data;
 }
 function librarySnapshot(data=state) {
-  return JSON.parse(JSON.stringify({items:data.items || [],promptMemos:data.promptMemos || [],projects:data.projects || [],promptCategories:data.promptCategories || [],readings:data.readings || {},projectColors:data.projectColors || {}}));
+  return JSON.parse(JSON.stringify({items:data.items || [],projects:data.projects || [],readings:data.readings || {},projectColors:data.projectColors || {}}));
 }
 function equalLocal(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
 function rebaseLocalRecords(base,local,stored) {
@@ -148,9 +142,7 @@ function refreshLocalLibrary() {
   if(!localBaseline) {localBaseline=stored;return false;}
   if(equalLocal(stored,localBaseline)) return false;
   state.items=normalizeLinkItems(rebaseLocalRecords(localBaseline.items,state.items,stored.items));
-  state.promptMemos=normalizePromptItems(rebaseLocalRecords(localBaseline.promptMemos,state.promptMemos,stored.promptMemos));
   state.projects=normalizeProjects(rebaseLocalNames(localBaseline.projects,state.projects,stored.projects),state.items);
-  state.promptCategories=normalizePromptCategories(rebaseLocalNames(localBaseline.promptCategories,state.promptCategories,stored.promptCategories),state.promptMemos);
   state.readings=mergeReadings(state.readings,stored.readings);
   state.projectColors={...stored.projectColors,...Object.fromEntries(Object.entries(state.projectColors).filter(([k,v])=>!equalLocal(v,localBaseline.projectColors[k])))};
   localBaseline=stored;
@@ -161,21 +153,15 @@ function libraryPayload() {
     activeTab: state.activeTab,
     query: state.query,
     currentProject: state.currentProject,
-    currentPromptCategory: state.currentPromptCategory,
     onlyFavorites: state.onlyFavorites,
     linkSort: state.linkSort,
-    promptSort: state.promptSort,
     viewMode: state.viewMode,
     linkPage: state.linkPage,
-    promptPage: state.promptPage,
     linkPerPage: state.linkPerPage,
-    promptPerPage: state.promptPerPage,
     items: state.items.map(item=>({...item,video:normalizeVideo(item.video,item.url)})),
     projects: state.projects,
     readings: state.readings,
-    projectColors: state.projectColors,
-    promptMemos: state.promptMemos,
-    promptCategories: state.promptCategories
+    projectColors: state.projectColors
   };
 }
 function writeLibrary(replaceFromSync) {
@@ -223,9 +209,7 @@ function load() {
       items: normalizeLinkItems(data.items || []),
       projects: normalizeProjects(data.projects || [], data.items || []),
       readings: mergeReadings(data.readings),
-      projectColors: data.projectColors || {},
-      promptMemos: normalizePromptItems(data.promptMemos || []),
-      promptCategories: normalizePromptCategories(data.promptCategories || [], data.promptMemos || [])
+      projectColors: data.projectColors || {}
     });
   } catch (error) {
     console.warn(error);
@@ -252,12 +236,6 @@ function normalizeProjects(projects, items = state.items) {
     .filter(item => !item?.archived)
     .map(item => cleanName(item?.projectName));
   return unionNames(projects, derived);
-}
-
-function normalizePromptCategories(categories, memos = state.promptMemos) {
-  const derived = (Array.isArray(memos) ? memos : [])
-    .map(memo => cleanName(memo?.categoryName || memo?.projectName));
-  return unionNames(categories, derived);
 }
 
 function normalizeLinkItems(list) {
@@ -291,22 +269,6 @@ function normalizeLinkItems(list) {
     });
 }
 
-function normalizePromptItems(list) {
-  const now = new Date().toISOString();
-  return (Array.isArray(list) ? list : [])
-    .filter(memo => memo && (String(memo.title || '').trim() || String(memo.body || '').trim()))
-    .map(memo => ({
-      id: String(memo.id || uid('prompt')),
-      title: String(memo.title || '無題のプロンプト'),
-      categoryName: String(memo.categoryName || memo.projectName || '未分類').trim() || '未分類',
-      body: String(memo.body || ''),
-      createdAt: memo.createdAt || memo.addedAt || now,
-      updatedAt: memo.updatedAt || memo.createdAt || now,
-      copyCount: Number(memo.copyCount || 0),
-      lastCopiedAt: memo.lastCopiedAt || null
-    }));
-}
-
 function getLinkKey(item) {
   if (item.phrase) return QLPhrases.key(item.phrase);
   return [
@@ -316,14 +278,6 @@ function getLinkKey(item) {
     normalizeSpaces(item.description),
     normalizeSpaces(item.note),
     item.archived ? 'archived' : 'active'
-  ].join('\u001f');
-}
-
-function getPromptKey(memo) {
-  return [
-    normalizeSpaces(memo.title || '無題のプロンプト'),
-    normalizeBody(memo.body),
-    normalizeSpaces(memo.categoryName || memo.projectName || '未分類')
   ].join('\u001f');
 }
 
@@ -367,17 +321,6 @@ function mergeLink(base, incoming) {
     isFavorite: favoriteType !== 'none' || !!base.isFavorite || !!incoming.isFavorite,
     favoriteType,
     favoriteExpiry: pickLater(base.favoriteExpiry, incoming.favoriteExpiry)
-  };
-}
-
-function mergePrompt(base, incoming) {
-  if (!base) return incoming;
-  return {
-    ...base,
-    createdAt: pickEarlier(base.createdAt, incoming.createdAt),
-    updatedAt: pickLater(base.updatedAt, incoming.updatedAt),
-    lastCopiedAt: pickLater(base.lastCopiedAt, incoming.lastCopiedAt),
-    copyCount: Math.max(Number(base.copyCount || 0), Number(incoming.copyCount || 0))
   };
 }
 
@@ -555,7 +498,7 @@ function moveCategoryInfo(kind,changes) {
 function mergeReadings(...maps) {
   const result={};
   for (const map of maps) for(const [id,r] of Object.entries(map || {})) {
-    if (!/^(?:aliases:)?(links|prompts):/.test(id) || !Number.isFinite(r?.time) || typeof r.value!=='string') continue;
+    if (!/^(?:aliases:)?links:/.test(id) || !Number.isFinite(r?.time) || typeof r.value!=='string') continue;
     if (!result[id] || r.time>result[id].time) result[id]={time:r.time,value:r.value};
   }
   return result;
@@ -569,15 +512,6 @@ function searchLinks(q) {
     .map(item => ({ item, score: relevanceScore([view(item).title, item.projectName, `${item.url} ${item.description || ''} ${item.note}`], q), recent: timeValue(item.lastClickedAt || item.updatedAt || item.addedAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.item);
-}
-
-function searchPrompts(q) {
-  if (!fold(q).trim()) return [];
-  return state.promptMemos
-    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName], q, categoryTerms('prompts',memo.categoryName)))
-    .map(memo => ({ memo, score: relevanceScore([memo.title, memo.categoryName, memo.body], q), recent: timeValue(memo.lastCopiedAt || memo.updatedAt || memo.createdAt) }))
-    .sort((a, b) => b.score - a.score || b.recent - a.recent)
-    .map(entry => entry.memo);
 }
 
 /* ============ 表示の整え(保存データは変えない。計画書6章) ============ */
@@ -629,12 +563,6 @@ function looksPlaceholder(title, url) {
 
 const AI_HOSTS = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'aistudio.google.com', 'notebooklm.google.com', 'perplexity.ai'];
 // コピーの次へ:保存済みリンクのうち、AI系ホストで最も多く開いた1件
-function bestAiLink() {
-  return state.items
-    .filter(item => !item.archived && AI_HOSTS.includes(hostOf(item.url)))
-    .sort((a, b) => Number(b.clickCount || 0) - Number(a.clickCount || 0))[0] || null;
-}
-
 const GENERIC_DESC = [/^作成した動画を友だち、家族、世界中の人たちと共有/, /^Enjoy the videos and music you love/i, /^Discover and share/i];
 
 function recoverySearchUrl(item) {
@@ -1954,48 +1882,6 @@ function careCandidates() {
   };
 }
 
-/* ============ プロンプトの「最近・久しぶり」(app.html を移した) ============ */
-
-function shouldShowPromptReuse() {
-  return !state.query.trim();
-}
-
-function getRecentPrompts() {
-  if (!shouldShowPromptReuse()) return [];
-  return state.promptMemos
-    .filter(memo => timeValue(memo.lastCopiedAt) > 0)
-    .sort((a, b) => timeValue(b.lastCopiedAt) - timeValue(a.lastCopiedAt))
-    .slice(0, 3);
-}
-
-function getDormantPrompt(recent = []) {
-  if (!shouldShowPromptReuse()) return null;
-  const recentIds = new Set(recent.map(memo => memo.id));
-  const minimumAge = 60 * DAY;
-  const now = Date.now();
-  const candidates = state.promptMemos
-    .filter(memo => {
-      const lastCopied = timeValue(memo.lastCopiedAt);
-      return Number(memo.copyCount || 0) >= 2 && lastCopied > 0 && now - lastCopied >= minimumAge && !recentIds.has(memo.id);
-    })
-    .map(memo => {
-      const daysSinceUse = Math.floor((now - timeValue(memo.lastCopiedAt)) / DAY);
-      const score = daysSinceUse + Math.log2(Number(memo.copyCount || 0) + 1) * 45;
-      return { memo, daysSinceUse, score };
-    })
-    .sort((a, b) => b.score - a.score || b.daysSinceUse - a.daysSinceUse || Number(b.memo.copyCount || 0) - Number(a.memo.copyCount || 0));
-  const shortlist = candidates.slice(0, 3);
-  if (!shortlist.length) return null;
-  const dayIndex = Math.floor(now / DAY) % shortlist.length;
-  return shortlist[dayIndex];
-}
-
-function formatTimeAway(days) {
-  if (days >= 365) return `${Math.floor(days / 365)}年ぶり`;
-  if (days >= 60) return `${Math.floor(days / 30)}か月ぶり`;
-  return `${days}日ぶり`;
-}
-
 /* ============ 引き出しの整理(category-organizer.js のデータ操作を移した) ============ */
 
 function notifyContentChanged(reason) {
@@ -2007,11 +1893,6 @@ const organizerConfig = {
     label: '引き出し',
     names: () => [...new Set((state.projects || []).map(v => cleanName(v)))],
     count: name => state.items.filter(item => !item.archived && (item.projectName || '未分類') === name).length
-  },
-  prompts: {
-    label: 'カテゴリ',
-    names: () => [...new Set((state.promptCategories || []).map(v => cleanName(v)))],
-    count: name => state.promptMemos.filter(memo => (memo.categoryName || '未分類') === name).length
   }
 };
 
@@ -2142,49 +2023,34 @@ function restoreName(list, name, index) {
 
 function performRename(kind, oldName, newName) {
   moveCategoryInfo(kind,new Map([[oldName,newName]]));
-  if (kind === 'links') {
-    state.items.forEach(item => { if ((item.projectName || '未分類') === oldName) item.projectName = newName; });
-    if (state.projectColors[oldName] && !state.projectColors[newName]) state.projectColors[newName] = state.projectColors[oldName];
-    delete state.projectColors[oldName];
-    if (state.currentProject === oldName) state.currentProject = newName;
-    state.projects = replaceName(state.projects, oldName, newName);
-  } else {
-    state.promptMemos.forEach(memo => { if ((memo.categoryName || '未分類') === oldName) memo.categoryName = newName; });
-    if (state.currentPromptCategory === oldName) state.currentPromptCategory = newName;
-    state.promptCategories = replaceName(state.promptCategories, oldName, newName);
-  }
+  state.items.forEach(item => { if ((item.projectName || '未分類') === oldName) item.projectName = newName; });
+  if (state.projectColors[oldName] && !state.projectColors[newName]) state.projectColors[newName] = state.projectColors[oldName];
+  delete state.projectColors[oldName];
+  if (state.currentProject === oldName) state.currentProject = newName;
+  state.projects = replaceName(state.projects, oldName, newName);
   save();
-  notifyContentChanged(kind === 'links' ? 'project-rename' : 'prompt-category-rename');
+  notifyContentChanged('project-rename');
 }
 
 // 統合前の状態を返す。undoMerge にそのまま渡せば元に戻せる
 function performMerge(kind, fromName, toName, { quiet = false } = {}) {
   if (!fromName || !toName || fromName === toName) return null;
+  const hadFromColor = Object.prototype.hasOwnProperty.call(state.projectColors || {}, fromName);
   const snapshot = {
-    kind, fromName, toName, affectedIds: [],
-    previousCurrent: kind === 'links' ? state.currentProject : state.currentPromptCategory,
-    hadFromColor: false, fromColor: null,
-    sourceIndex: kind === 'links' ? state.projects.indexOf(fromName) : state.promptCategories.indexOf(fromName)
+    kind, fromName, toName,
+    affectedIds: state.items.filter(item => !item.archived && (item.projectName || '未分類') === fromName).map(item => item.id),
+    previousCurrent: state.currentProject,
+    hadFromColor, fromColor: hadFromColor ? JSON.parse(JSON.stringify(state.projectColors[fromName])) : null,
+    sourceIndex: state.projects.indexOf(fromName)
   };
-  if (kind === 'links') {
-    snapshot.affectedIds = state.items.filter(item => !item.archived && (item.projectName || '未分類') === fromName).map(item => item.id);
-    snapshot.hadFromColor = Object.prototype.hasOwnProperty.call(state.projectColors || {}, fromName);
-    snapshot.fromColor = snapshot.hadFromColor ? JSON.parse(JSON.stringify(state.projectColors[fromName])) : null;
-    const ids = new Set(snapshot.affectedIds);
-    state.items.forEach(item => { if (ids.has(item.id)) item.projectName = toName; });
-    delete state.projectColors[fromName];
-    if (state.currentProject === fromName) state.currentProject = toName;
-    state.projects = mergeName(state.projects, fromName, toName);
-  } else {
-    snapshot.affectedIds = state.promptMemos.filter(memo => (memo.categoryName || '未分類') === fromName).map(memo => memo.id);
-    const ids = new Set(snapshot.affectedIds);
-    state.promptMemos.forEach(memo => { if (ids.has(memo.id)) memo.categoryName = toName; });
-    if (state.currentPromptCategory === fromName) state.currentPromptCategory = toName;
-    state.promptCategories = mergeName(state.promptCategories, fromName, toName);
-  }
+  const ids = new Set(snapshot.affectedIds);
+  state.items.forEach(item => { if (ids.has(item.id)) item.projectName = toName; });
+  delete state.projectColors[fromName];
+  if (state.currentProject === fromName) state.currentProject = toName;
+  state.projects = mergeName(state.projects, fromName, toName);
   if (!quiet) {
     save();
-    notifyContentChanged(kind === 'links' ? 'project-merge' : 'prompt-category-merge');
+    notifyContentChanged('project-merge');
   }
   return snapshot;
 }
@@ -2192,19 +2058,13 @@ function performMerge(kind, fromName, toName, { quiet = false } = {}) {
 function undoMerge(snapshot, { quiet = false } = {}) {
   if (!snapshot) return;
   const ids = new Set(snapshot.affectedIds || []);
-  if (snapshot.kind === 'links') {
-    state.items.forEach(item => { if (ids.has(item.id) && (item.projectName || '未分類') === snapshot.toName) item.projectName = snapshot.fromName; });
-    if (snapshot.hadFromColor) state.projectColors[snapshot.fromName] = snapshot.fromColor; else delete state.projectColors[snapshot.fromName];
-    if (snapshot.previousCurrent === snapshot.fromName && state.currentProject === snapshot.toName) state.currentProject = snapshot.fromName;
-    state.projects = restoreName(state.projects, snapshot.fromName, snapshot.sourceIndex);
-  } else {
-    state.promptMemos.forEach(memo => { if (ids.has(memo.id) && (memo.categoryName || '未分類') === snapshot.toName) memo.categoryName = snapshot.fromName; });
-    if (snapshot.previousCurrent === snapshot.fromName && state.currentPromptCategory === snapshot.toName) state.currentPromptCategory = snapshot.fromName;
-    state.promptCategories = restoreName(state.promptCategories, snapshot.fromName, snapshot.sourceIndex);
-  }
+  state.items.forEach(item => { if (ids.has(item.id) && (item.projectName || '未分類') === snapshot.toName) item.projectName = snapshot.fromName; });
+  if (snapshot.hadFromColor) state.projectColors[snapshot.fromName] = snapshot.fromColor; else delete state.projectColors[snapshot.fromName];
+  if (snapshot.previousCurrent === snapshot.fromName && state.currentProject === snapshot.toName) state.currentProject = snapshot.fromName;
+  state.projects = restoreName(state.projects, snapshot.fromName, snapshot.sourceIndex);
   if (quiet) return;
   save();
-  notifyContentChanged(snapshot.kind === 'links' ? 'project-merge-undo' : 'prompt-category-merge-undo');
+  notifyContentChanged('project-merge-undo');
 }
 
 // いくつかを1つにまとめる・空のものを消す。保存は最後に1回だけ。返り値を undoOrganize に渡せば元に戻せる
@@ -2216,32 +2076,30 @@ function mergeCategories(kind, fromNames, toName) {
   const created = !names.includes(target);
   const merges = from.map(n => performMerge(kind, n, target, { quiet: true }));
   save();
-  notifyContentChanged(kind === 'links' ? 'project-merge' : 'prompt-category-merge');
+  notifyContentChanged('project-merge');
   return { type: 'merge', kind, toName: target, created, merges, moved: merges.reduce((n, m) => n + m.affectedIds.length, 0) };
 }
 function deleteEmptyCategories(kind, names) {
-  const key = kind === 'links' ? 'projects' : 'promptCategories';
-  const removed = [...new Set(names)].filter(n => state[key].includes(n) && organizerConfig[kind].count(n) === 0)
-    .map(name => ({ name, index: state[key].indexOf(name), color: kind === 'links' ? state.projectColors[name] : undefined }))
+  const removed = [...new Set(names)].filter(n => state.projects.includes(n) && organizerConfig[kind].count(n) === 0)
+    .map(name => ({ name, index: state.projects.indexOf(name), color: state.projectColors[name] }))
     .sort((a, b) => a.index - b.index);
   if (!removed.length) return null;
   const gone = new Set(removed.map(r => r.name));
-  state[key] = state[key].filter(n => !gone.has(n));
-  if (!state[key].length) state[key] = ['未分類'];
-  if (kind === 'links') gone.forEach(n => { delete state.projectColors[n]; });
+  state.projects = state.projects.filter(n => !gone.has(n));
+  if (!state.projects.length) state.projects = ['未分類'];
+  gone.forEach(n => { delete state.projectColors[n]; });
   save();
-  notifyContentChanged(kind === 'links' ? 'project-delete-empty' : 'prompt-category-delete-empty');
+  notifyContentChanged('project-delete-empty');
   return { type: 'delete', kind, removed };
 }
 function undoOrganize(done) {
   if (!done) return;
-  const key = done.kind === 'links' ? 'projects' : 'promptCategories';
   if (done.type === 'merge') {
     done.merges.slice().reverse().forEach(m => undoMerge(m, { quiet: true }));
     // まとめるときに作った名前は、空に戻ったら一緒に片づける
-    if (done.created && organizerConfig[done.kind].count(done.toName) === 0) state[key] = state[key].filter(n => n !== done.toName);
+    if (done.created && organizerConfig[done.kind].count(done.toName) === 0) state.projects = state.projects.filter(n => n !== done.toName);
   } else done.removed.forEach(r => {
-    state[key] = restoreName(state[key], r.name, r.index);
+    state.projects = restoreName(state.projects, r.name, r.index);
     if (r.color) state.projectColors[r.name] = r.color;
   });
   save();
@@ -2249,18 +2107,12 @@ function undoOrganize(done) {
 }
 
 function deleteEmptyCategory(kind, name) {
-  const c = organizerConfig[kind];
-  if (c.count(name) !== 0) return false;
-  if (kind === 'links') {
-    state.projects = (state.projects || []).filter(v => v !== name);
-    delete state.projectColors[name];
-    if (!state.projects.length) state.projects = ['未分類'];
-  } else {
-    state.promptCategories = (state.promptCategories || []).filter(v => v !== name);
-    if (!state.promptCategories.length) state.promptCategories = ['未分類'];
-  }
+  if (organizerConfig[kind].count(name) !== 0) return false;
+  state.projects = (state.projects || []).filter(v => v !== name);
+  delete state.projectColors[name];
+  if (!state.projects.length) state.projects = ['未分類'];
   save();
-  notifyContentChanged(kind === 'links' ? 'project-delete-empty' : 'prompt-category-delete-empty');
+  notifyContentChanged('project-delete-empty');
   return true;
 }
 
@@ -2270,14 +2122,12 @@ function exportData() {
   const activeItems = state.items.filter(item => !item.archived).map(item => ({ ...item, archived: false }));
   const activeProjects = normalizeProjects(state.projects, activeItems);
   const activeProjectColors = Object.fromEntries(Object.entries(state.projectColors || {}).filter(([name]) => activeProjects.includes(name)));
-  const activePromptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
   const backup = {
     schemaVersion: 'quick-links-backup-v2',
     exportedAt: new Date().toISOString(),
     source: 'quick-links-mobile-localstorage-html',
     readings: state.readings,
     quickLinks: { items: activeItems, projects: activeProjects, projectColors: activeProjectColors, currentSortMode: state.linkSort, showArchived: false, floatingSearchEnabled: false },
-    promptMemos: { items: state.promptMemos, categories: activePromptCategories },
     thoughts: { items: window.QLThoughts?.exportNotes?.() || [] },
     recovery: window.QuickLinksSync?.exportRecovery?.() || localRecoveryRecords()
   };
@@ -2296,60 +2146,43 @@ function normalizeImportedQuickLinks(raw) {
   if (Array.isArray(raw?.items)) return raw.items;
   return [];
 }
-function normalizeImportedPrompts(raw) {
-  if (Array.isArray(raw?.promptMemos?.items)) return raw.promptMemos.items;
-  if (Array.isArray(raw?.promptMemos)) return raw.promptMemos;
-  return [];
-}
 function normalizeImportedProjects(raw, importedLinks) {
   if (Array.isArray(raw?.quickLinks?.projects)) return raw.quickLinks.projects;
   if (Array.isArray(raw?.projects)) return raw.projects;
   return (importedLinks || []).map(item => item.projectName || '未分類');
 }
 function normalizeImportedProjectColors(raw) { return raw?.quickLinks?.projectColors || raw?.projectColors || {}; }
-function normalizeImportedPromptCategories(raw, importedPrompts) {
-  if (Array.isArray(raw?.promptMemos?.categories)) return raw.promptMemos.categories;
-  if (Array.isArray(raw?.promptCategories)) return raw.promptCategories;
-  return (importedPrompts || []).map(memo => memo.categoryName || memo.projectName || '未分類');
-}
-
 function importFromText(text, mode = 'merge') {
   const raw = JSON.parse(text);
   const rawLinks=normalizeImportedQuickLinks(raw);
   preserveIncompleteLinks(rawLinks);
   const importedLinks = normalizeLinkItems(rawLinks);
-  const importedPrompts = normalizePromptItems(normalizeImportedPrompts(raw));
   const importedThoughts = Array.isArray(raw?.thoughts?.items) ? raw.thoughts.items :
     (Array.isArray(raw?.thoughts) ? raw.thoughts : null);
   const importedProjects = normalizeImportedProjects(raw, importedLinks);
   const importedColors = normalizeImportedProjectColors(raw);
-  const importedPromptCategories = normalizeImportedPromptCategories(raw, importedPrompts);
 
-  if (!importedLinks.length && !importedPrompts.length && !importedProjects.length && !importedPromptCategories.length && !importedThoughts?.length) {
-    return { linkAdd: 0, linkMerge: 0, promptAdd: 0, promptMerge: 0, empty: true };
+  if (!importedLinks.length && !importedProjects.length && !importedThoughts?.length) {
+    return { linkAdd: 0, linkMerge: 0, empty: true };
   }
 
   if (mode === 'replace') {
     refreshLocalLibrary();
-    const nextIds=new Set(importedLinks.map(x=>x.id)), nextPromptIds=new Set(importedPrompts.map(x=>x.id));
+    const nextIds=new Set(importedLinks.map(x=>x.id));
     state.items.filter(x=>!nextIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('links',x.id));
-    state.promptMemos.filter(x=>!nextPromptIds.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('prompts',x.id));
     state.items = importedLinks;
     state.projects = normalizeProjects(importedProjects, importedLinks);
     state.readings = mergeReadings(raw.readings);
     state.projectColors = importedColors || {};
-    state.promptMemos = importedPrompts;
-    state.promptCategories = normalizePromptCategories(importedPromptCategories, importedPrompts);
     state.currentProject = 'ALL';
-    state.currentPromptCategory = 'ALL';
     if (importedThoughts) window.QLThoughts?.importNotes?.(importedThoughts, 'replace');
     save();
-    return { linkAdd: importedLinks.length, linkMerge: 0, promptAdd: importedPrompts.length, promptMerge: 0,
+    return { linkAdd: importedLinks.length, linkMerge: 0,
       thoughtAdd: importedThoughts?.length || 0, replaced: true };
   }
 
   refreshLocalLibrary();
-  let linkAdd = 0, linkMerge = 0, promptAdd = 0, promptMerge = 0;
+  let linkAdd = 0, linkMerge = 0;
   const linkIndex = new Map();
   state.items.forEach((item, index) => linkIndex.set(getLinkKey(item), index));
   importedLinks.forEach(item => {
@@ -2357,20 +2190,12 @@ function importFromText(text, mode = 'merge') {
     if (linkIndex.has(key)) { const idx = linkIndex.get(key); state.items[idx] = mergeLink(state.items[idx], item); linkMerge++; }
     else { const collision=state.items.some(x=>x.id===item.id)||window.QuickLinksSync?.getMeta().tombstones?.links?.[item.id];const restored=collision?{...item,id:uid('link'),updatedAt:new Date().toISOString()}:item;state.items.push(restored); linkIndex.set(key, state.items.length - 1); linkAdd++; }
   });
-  const promptIndex = new Map();
-  state.promptMemos.forEach((memo, index) => promptIndex.set(getPromptKey(memo), index));
-  importedPrompts.forEach(memo => {
-    const key = getPromptKey(memo);
-    if (promptIndex.has(key)) { const idx = promptIndex.get(key); state.promptMemos[idx] = mergePrompt(state.promptMemos[idx], memo); promptMerge++; }
-    else { state.promptMemos.push(memo); promptIndex.set(key, state.promptMemos.length - 1); promptAdd++; }
-  });
   if (importedThoughts) window.QLThoughts?.importNotes?.(importedThoughts, 'merge');
   state.projects = normalizeProjects([...state.projects, ...importedProjects], state.items);
   state.readings = mergeReadings(state.readings,raw.readings);
   state.projectColors = { ...(state.projectColors || {}), ...(importedColors || {}) };
-  state.promptCategories = normalizePromptCategories([...state.promptCategories, ...importedPromptCategories], state.promptMemos);
   save();
-  return { linkAdd, linkMerge, promptAdd, promptMerge, thoughtAdd:importedThoughts?.length || 0 };
+  return { linkAdd, linkMerge, thoughtAdd:importedThoughts?.length || 0 };
 }
 
 function dedupe() {
@@ -2380,21 +2205,13 @@ function dedupe() {
     if (linkMap.has(key)) { const idx = linkMap.get(key); newLinks[idx] = mergeLink(newLinks[idx], item); removedLinks++; }
     else { linkMap.set(key, newLinks.length); newLinks.push(item); }
   });
-  const promptMap = new Map(); const newPrompts = []; let removedPrompts = 0;
-  state.promptMemos.forEach(memo => {
-    const key = getPromptKey(memo);
-    if (promptMap.has(key)) { const idx = promptMap.get(key); newPrompts[idx] = mergePrompt(newPrompts[idx], memo); removedPrompts++; }
-    else { promptMap.set(key, newPrompts.length); newPrompts.push(memo); }
-  });
-  if (!removedLinks && !removedPrompts) return { removedLinks: 0, removedPrompts: 0 };
-  const keptLinks=new Set(newLinks.map(x=>x.id)), keptPrompts=new Set(newPrompts.map(x=>x.id));
+  if (!removedLinks) return { removedLinks: 0 };
+  const keptLinks=new Set(newLinks.map(x=>x.id));
   state.items.filter(x=>!keptLinks.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('links',x.id));
-  state.promptMemos.filter(x=>!keptPrompts.has(x.id)).forEach(x=>window.QuickLinksSync?.recordDeletion('prompts',x.id));
-  state.items = newLinks; state.promptMemos = newPrompts;
+  state.items = newLinks;
   state.projects = normalizeProjects(state.projects, state.items);
-  state.promptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
   save();
-  return { removedLinks, removedPrompts };
+  return { removedLinks };
 }
 
 function resetAll() {
@@ -2405,9 +2222,9 @@ function resetAll() {
   localStorage.removeItem(MK_KEY);
   window.QLThoughts?.importNotes?.([], 'replace');
   Object.assign(state, {
-    activeTab: 'links', query: '', currentProject: 'ALL', currentPromptCategory: 'ALL', onlyFavorites: false,
-    linkSort: 'recent', promptSort: 'popular', viewMode: 'rich', linkPage: 1, promptPage: 1, linkPerPage: '10', promptPerPage: '10',
-    items: [], projects: ['未分類'], projectColors: {}, promptMemos: [], promptCategories: ['未分類']
+    activeTab: 'links', query: '', currentProject: 'ALL', onlyFavorites: false,
+    linkSort: 'recent', viewMode: 'rich', linkPage: 1, linkPerPage: '10',
+    items: [], projects: ['未分類'], projectColors: {}
   });
 }
 

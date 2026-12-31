@@ -144,10 +144,8 @@ async function testMobile(engineName, browserType, width) {
     await page.locator('#ql-thought-fab').click();
     await page.locator('#ql-cancel').click();
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('quicklinks-thoughts-v1')||'[]').length),notes.length,engineName+' cancel does not save');
-    await page.locator('#manageButton').click();
-    await page.locator('[data-seg="prompts"]').click();
-    await assertThoughtFab(page,engineName+' prompts');
-    await page.locator('[data-seg="links"]').click();
+    await page.locator('#manageBack').click();
+    assert.equal(await page.evaluate(()=>U.view),'links',engineName+' management has a way back');
     assert.ok(await page.locator('#bottomAdd').isVisible(),engineName+' link save remains accessible');
     assert.ok(await page.locator('#searchOpen').isVisible(),engineName+' search remains accessible');
 

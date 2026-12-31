@@ -7,9 +7,12 @@
 // 読み込み : IndexedDB は非同期なので、読み終えてから <script data-boot> を順に動かす。
 (() => {
   const KEY = 'quick-links-mobile-localstorage-v1', MARK = 'quick-links-library-moved-v1', REV = 'quick-links-library-rev', WAL = 'ql-wal-';
-  const DB = 'quick-links-library', STORES = ['links', 'prompts', 'rest', 'gone', 'meta', 'archive'], KINDS = ['links', 'prompts', 'rest'];
+  const DB = 'quick-links-library', STORES = ['links', 'prompts', 'rest', 'gone', 'meta', 'archive'], KINDS = ['links', 'rest'];
+  // 廃止したプロンプト。読み書きせず、残っていれば起動時に消す(置き場所の名前だけは、版を変えずに済むよう残す)
+  const DROPPED = ['promptMemos', 'promptCategories', 'currentPromptCategory', 'promptSort', 'promptPage', 'promptPerPage'], PURGED = 'quick-links-prompts-purged-v1';
+  const strip = data => { let had = false; for (const k of DROPPED) if (data && k in data) { delete data[k]; had = true; } return had; };
   const tab = Math.random().toString(36).slice(2, 8), seen = new Set();
-  const empty = () => ({ links: new Map(), prompts: new Map(), rest: new Map() });
+  const empty = () => ({ links: new Map(), rest: new Map() });
   let mode = 'local', mem = empty(), pending = [], flushing = false, seq = 0, seenRev = null, version = 0, retry = null;
 
   /* ---------- 形の変換 ---------- */
@@ -24,22 +27,23 @@
   }
   function split(data) {
     const rest = new Map();
-    for (const [k, v] of Object.entries(data)) if (k !== 'items' && k !== 'promptMemos' && v !== undefined) rest.set(k, JSON.stringify(v));
-    return { links: keyed(data.items), prompts: keyed(data.promptMemos), rest };
+    for (const [k, v] of Object.entries(data)) if (k !== 'items' && !DROPPED.includes(k) && v !== undefined) rest.set(k, JSON.stringify(v));
+    return { links: keyed(data.items), rest };
   }
   const list = map => JSON.parse('[' + [...map.values()].join(',') + ']');
   function join(m) {
-    if (!m.links.size && !m.prompts.size && !m.rest.size) return null;
+    if (!m.links.size && !m.rest.size) return null;
     const out = {};
-    for (const [k, v] of m.rest) out[k] = JSON.parse(v);
-    out.items = list(m.links); out.promptMemos = list(m.prompts);
+    for (const [k, v] of m.rest) if (!DROPPED.includes(k)) out[k] = JSON.parse(v);
+    out.items = list(m.links);
     return out;
   }
   function parse(raw) {
     const x = JSON.parse(raw);
-    if (!Array.isArray(x?.items) || (x.promptMemos != null && !Array.isArray(x.promptMemos))) throw Error('端末データの形式が不正です');
+    if (!Array.isArray(x?.items)) throw Error('端末データの形式が不正です');
     return x;
   }
+  const stripped = raw => { try { const x = JSON.parse(raw); return strip(x) ? JSON.stringify(x) : raw; } catch { return raw; } };
   function diff(a, b) {
     const op = {}; let any = false;
     for (const kind of KINDS) {
@@ -86,7 +90,7 @@
     return m;
   }
   // 並び順。失っても日付順に並ぶだけなので、差分には書かない
-  const putOrder = (s, m) => s('meta').put({ links: [...m.links.keys()], prompts: [...m.prompts.keys()] }, 'order');
+  const putOrder = (s, m) => s('meta').put({ links: [...m.links.keys()] }, 'order');
   function putOp(s, op) {
     for (const kind of KINDS) {
       for (const [k, v] of Object.entries(op[kind]?.put || {})) { s(kind).put(v, k); if (kind !== 'rest') s('gone').delete(kind + ':' + k); }
@@ -158,7 +162,7 @@
       if (at !== version || pending.length) return;
       walKeys().forEach(k => { const op = readWal(k); seen.add(k); if (op) applyOp(all, op); });
       seenRev = rev;
-      const next = { links: all.links, prompts: all.prompts, rest: all.rest };
+      const next = { links: all.links, rest: all.rest };
       if (!equal(mem, next)) { mem = next; version++; announce(); }
     } catch (e) { console.warn('library resume failed', e); }
   }
@@ -170,13 +174,13 @@
       for (const [k, v] of map) at.has(k) ? known.push([k, v, at.get(k)]) : fresh.push([k, v, Date.parse(JSON.parse(v)?.[field]) || 0]);
       return new Map([...fresh.sort((a, b) => b[2] - a[2]), ...known.sort((a, b) => a[2] - b[2])].map(([k, v]) => [k, v]));
     };
-    return { ...m, links: by(m.links, 'addedAt', m.order?.links), prompts: by(m.prompts, 'createdAt', m.order?.prompts) };
+    return { ...m, links: by(m.links, 'addedAt', m.order?.links) };
   }
   async function moveIn(raw, all, run) {
-    const next = split(parse(raw)), had = all.links.size + all.prompts.size;
+    const next = split(parse(raw)), had = all.links.size;
     await tx('readwrite', s => {
       const at = new Date().toISOString();
-      s('archive').put(raw, `${at} localStorage`);
+      s('archive').put(stripped(raw), `${at} localStorage`);
       if (had) s('archive').put(JSON.stringify(join(all)), `${at} IndexedDB`);
       for (const kind of KINDS) { s(kind).clear(); for (const [k, v] of next[kind]) s(kind).put(v, k); }
       putOrder(s, next);
@@ -192,26 +196,33 @@
   // 引っ越しのあとに、古い版を開いたままのタブが書いたもの。足りない記録と新しい記録だけを取り込む
   async function mergeOld(raw, all, run) {
     let old; try { old = split(parse(raw)); } catch { return all; }
-    const op = { links: { put: {}, del: [] }, prompts: { put: {}, del: [] }, rest: { put: {}, del: [] } };
+    const op = { links: { put: {}, del: [] }, rest: { put: {}, del: [] } };
     const time = v => Date.parse(JSON.parse(v)?.updatedAt) || 0;
-    for (const kind of ['links', 'prompts']) for (const [k, v] of old[kind]) {
-      const cur = all[kind].get(k);
-      if (cur === undefined ? !all.gone.has(kind + ':' + k) : cur !== v && time(v) > time(cur)) op[kind].put[k] = v;
+    for (const [k, v] of old.links) {
+      const cur = all.links.get(k);
+      if (cur === undefined ? !all.gone.has('links:' + k) : cur !== v && time(v) > time(cur)) op.links.put[k] = v;
     }
     if (!all.rest.size) for (const [k, v] of old.rest) op.rest.put[k] = v;
-    else for (const k of ['projects', 'promptCategories']) {
-      const a = JSON.parse(all.rest.get(k) || '[]'), b = JSON.parse(old.rest.get(k) || '[]');
-      if (b.some(x => !a.includes(x))) op.rest.put[k] = JSON.stringify([...new Set([...a, ...b])]);
+    else {
+      const a = JSON.parse(all.rest.get('projects') || '[]'), b = JSON.parse(old.rest.get('projects') || '[]');
+      if (b.some(x => !a.includes(x))) op.rest.put.projects = JSON.stringify([...new Set([...a, ...b])]);
     }
-    await tx('readwrite', s => { s('archive').put(raw, `${new Date().toISOString()} old-tab`); putOp(s, op); });
+    await tx('readwrite', s => { s('archive').put(stripped(raw), `${new Date().toISOString()} old-tab`); putOp(s, op); });
     if (run.stop) throw Error('時間切れ');
     localStorage.removeItem(KEY);
     return readAll();
   }
+  // 廃止したプロンプトを、本体と引っ越しの控えの両方から消す。リンクには触れない
+  const purge = () => tx('readwrite', s => {
+    s('prompts').clear(); DROPPED.forEach(k => s('rest').delete(k));
+    s('gone').getAllKeys().onsuccess = e => e.target.result.forEach(k => { if (String(k).startsWith('prompts:')) s('gone').delete(k); });
+    if (localStorage.getItem(PURGED)) return; // 控えは大きいので、見直すのは1回だけ
+    s('archive').openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; const next = stripped(c.value); if (next !== c.value) c.update(next); c.continue(); };
+  }).then(() => { try { localStorage.setItem(PURGED, '1'); } catch { /* 次に開いたとき、もう一度見直すだけ */ } }, e => console.warn('prompt purge failed', e));
   const prepare = run => locked(async () => {
     let all = await readAll();
     const raw = localStorage.getItem(KEY), moved = localStorage.getItem(MARK);
-    const has = all.links.size || all.prompts.size || all.gone.size; // まだ何も入っていなければ、そのまま写す
+    const has = all.links.size || all.gone.size; // まだ何も入っていなければ、そのまま写す
     if (raw !== null) all = moved && has ? await mergeOld(raw, all, run) : await moveIn(raw, all, run);
     else if (!moved) localStorage.setItem(MARK, new Date().toISOString());
     const keys = walKeys(), ops = keys.map(readWal).filter(Boolean); // 前回、写しきれなかった差分
@@ -219,7 +230,8 @@
     if (run.stop) throw Error('時間切れ');
     keys.forEach(k => { seen.add(k); localStorage.removeItem(k); });
     seenRev = localStorage.getItem(REV);
-    const m = order(all); mem = { links: m.links, prompts: m.prompts, rest: m.rest }; mode = 'idb';
+    const m = order(all); mem = { links: m.links, rest: m.rest }; mode = 'idb';
+    await purge();
   });
   function attempt(ms) {
     const run = { stop: false };
@@ -267,7 +279,7 @@
     ready,
     get mode() { return mode; },
     read() {
-      if (mode === 'local') { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; }
+      if (mode === 'local') { const raw = localStorage.getItem(KEY); if (!raw) return null; const x = JSON.parse(raw); if (strip(x)) localStorage.setItem(KEY, JSON.stringify(x)); return x; }
       pull(); return join(mem);
     },
     write(payload) { if (mode === 'local') localStorage.setItem(KEY, JSON.stringify(payload)); else log(split(payload)); },

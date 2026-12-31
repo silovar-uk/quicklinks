@@ -88,23 +88,6 @@ async function readStored(page) {
   return page.evaluate(key => (LibraryStore.read()||{}), STORAGE_KEY);
 }
 
-async function goToPrompts(page) {
-  await page.locator('#rail [data-rail="prompts"]').click();
-  await page.locator('#pview:not([hidden])').waitFor({ state: 'visible' });
-}
-
-async function reuseTitles(page) {
-  return (await page.locator('#reuse button:not(.dormant)').allInnerTexts()).map(t => t.trim());
-}
-
-async function waitForPromptCopy(page, id, previousCount) {
-  await page.waitForFunction(({ key, promptId, count }) => {
-    const stored = (LibraryStore.read()||{});
-    const memo = stored.promptMemos?.find(item => item.id === promptId);
-    return Number(memo?.copyCount || 0) > count;
-  }, { key: STORAGE_KEY, promptId: id, count: previousCount });
-}
-
 async function runCoreRegression(browser) {
   const context = await browser.newContext({
     viewport: { width: 1366, height: 900 },
@@ -120,54 +103,10 @@ async function runCoreRegression(browser) {
 
   try {
     await seed(page);
-    await goToPrompts(page);
-
-    // 最近コピーした順・久しぶりの表示
-    assert.deepEqual(await reuseTitles(page), ['Alpha', 'Bravo', 'Charlie'], 'recent history order');
-    const dormant = page.locator('#reuse button.dormant');
-    assert.equal(await dormant.count(), 1, 'dormant shown');
-    const firstDormantId = await dormant.getAttribute('data-copy');
-
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('#deckTrack .card, .card-end').first().waitFor({ state: 'attached' });
-    await goToPrompts(page);
-    assert.equal(await page.locator('#reuse button.dormant').getAttribute('data-copy'), firstDormantId, 'dormant is stable during the day');
-
-    // コピー回数・時刻
-    const alphaBefore = (await readStored(page)).promptMemos.find(item => item.id === 'prompt-a');
-    await page.locator('#promptList .row[data-id="prompt-a"] .row-copy').click();
-    await waitForPromptCopy(page, 'prompt-a', alphaBefore.copyCount);
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Alphaの本文', 'clipboard has prompt body');
-    const alphaAfter = (await readStored(page)).promptMemos.find(item => item.id === 'prompt-a');
-    assert.equal(alphaAfter.copyCount, alphaBefore.copyCount + 1, 'copy count increment');
-    assert.ok(Date.parse(alphaAfter.lastCopiedAt) > Date.now() - 10_000, 'copy timestamp updated');
-    assert.deepEqual(await reuseTitles(page), ['Alpha', 'Bravo', 'Charlie'], 'recent history reorders to newest copy');
-
-    // プロンプトの追加・編集・削除
-    await page.locator('#promptAddButton').click();
-    await page.locator('#promptSheet[open]').waitFor();
-    await page.locator('#pCat').fill('業務');
-    await page.locator('#pTitle').fill('Regression Prompt');
-    await page.locator('#pBody').fill('Regression body');
-    await page.locator('#pSave').click();
-    await page.locator('#promptSheet[open]').waitFor({ state: 'detached' }).catch(() => {});
-    let stored = await readStored(page);
-    const addedPrompt = stored.promptMemos.find(item => item.title === 'Regression Prompt');
-    assert.ok(addedPrompt, 'prompt add');
-
-    await page.locator(`#promptList .row[data-id="${addedPrompt.id}"] .row-main`).click();
-    await page.locator('#promptPane [data-pedit]').click();
-    await page.locator('#promptSheet[open]').waitFor();
-    await page.locator('#pTitle').fill('Regression Prompt Edited');
-    await page.locator('#pSave').click();
-    stored = await readStored(page);
-    assert.equal(stored.promptMemos.find(item => item.id === addedPrompt.id)?.title, 'Regression Prompt Edited', 'prompt edit');
-
-    await page.locator(`#promptList .row[data-id="${addedPrompt.id}"] .row-main`).click();
-    await page.locator('#promptPane [data-pedit]').click();
-    page.once('dialog', dialog => dialog.accept());
-    await page.locator('#pDelete').click();
-    assert.equal((await readStored(page)).promptMemos.some(item => item.id === addedPrompt.id), false, 'prompt delete');
+    // 以前のプロンプトは、開いただけで消える。入口もない
+    assert.equal(await page.evaluate(() => /promptMemos|promptCategories|の本文/.test(JSON.stringify(LibraryStore.read()))), false, 'prompts removed');
+    assert.equal(await page.locator('[data-rail="prompts"], [data-seg], #promptSheet').count(), 0, 'no prompt entry points');
+    let stored;
 
     // リンクの保存・編集・開いた回数
     await page.locator('[data-rail="all"]').click();
@@ -237,18 +176,10 @@ async function runCoreRegression(browser) {
     await page.locator('#importText').fill(JSON.stringify(importPayload));
     await page.locator('#runImportBtn').click();
     stored = await readStored(page);
-    const legacyPrompt = stored.promptMemos.find(item => item.id === 'legacy-import');
-    assert.equal(legacyPrompt.copyCount, 0, 'legacy prompt copy default');
-    assert.equal(legacyPrompt.lastCopiedAt, null, 'legacy prompt timestamp default');
+    assert.equal(JSON.stringify(stored).includes('Legacy body'), false, 'imported prompts are ignored');
     assert.ok(stored.items.some(item => item.id === 'active-import'), 'active import retained');
     assert.equal(stored.items.some(item => item.id === 'archived-import'), false, 'archived import excluded');
     assert.equal(await page.evaluate(key => LibraryStore.read() !== null, STORAGE_KEY), true, 'storage key unchanged');
-
-    // プロンプトへ新しい項目を足していないこと
-    const allowedPromptKeys = ['body', 'categoryName', 'copyCount', 'createdAt', 'id', 'lastCopiedAt', 'title', 'updatedAt'];
-    stored.promptMemos.forEach(item => {
-      assert.deepEqual(Object.keys(item).sort(), allowedPromptKeys, 'no new stored prompt fields');
-    });
 
     assert.deepEqual(pageErrors, [], 'core page errors');
     return { status: 'PASS' };

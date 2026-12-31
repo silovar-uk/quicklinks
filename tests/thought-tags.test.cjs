@@ -34,7 +34,7 @@ function makeHarness(initialNotes = []) {
   const ids = [
     'deck','head','sortSelect','libHead','lib','libTitle','libCount','mResults',
     'searchInput','searchSheet','ql-add-link','ql-add-thought','ql-list-toggle',
-    'ql-filter-summary','ql-ratio-label','ql-ratio-value','ql-discovery-mode',
+    'manage','ql-ratio-label','ql-ratio-value','ql-discovery-mode',
     'ql-discovery-period','ql-ratio','ql-thought-title','ql-tag-input',
     'ql-tag-edit','ql-tag-selected','ql-tag-options','ql-tag-count',
     'ql-thought-input','ql-thought-task-wrap','ql-thought-task-flag',

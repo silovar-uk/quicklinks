@@ -120,17 +120,6 @@ async function testDesktop(browser) {
     assert.equal(await page.locator('#tidyOther .finder-chosen b').innerText(), 'Beta', 'drop chooses merge target');
     await page.locator('#actionSheet [data-close]').first().click();
 
-    await page.locator('[data-rail="prompts"]').click();
-    await page.locator('#promptOrganizeButton').click();
-    await page.locator('#catSheet[open]').waitFor();
-    await orgRow(page, '#catMenu', 'X').locator('.org-more').click();
-    await page.locator('#actionSheet').getByRole('button', { name: '別のカテゴリに統合' }).click();
-    await page.locator('#tidyOther [data-finder-name="Y"]').click();
-    await page.locator('#tidyGo').click();
-    data = await stored(page);
-    assert.equal(data.promptMemos.filter(item => item.categoryName === 'Y').length, 2, 'prompt categories merge');
-    assert.equal(data.promptCategories.includes('X'), false, 'source prompt category disappears');
-
     assert.deepEqual(pageErrors, [], 'no desktop page errors');
     return { desktop: 'PASS' };
   } finally {

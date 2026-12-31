@@ -106,11 +106,8 @@ try {
     assert.equal(Object.values((await data()).of).filter(x => x === '開発').length, 8);
     await page.evaluate(() => { U.query = ''; render(); });
 
-    // プロンプト側
     await page.locator(device === 'mobile' ? '#manageButton' : '[data-rail="manage"]').click();
-    await page.locator('[data-tidy-kind="prompts"]').click();
-    await page.locator('[data-tidy-delete]').click();
-    assert.deepEqual((await data()).cats, ['X']);
+    assert.equal(await page.locator('[data-tidy-kind]').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#center').scrollWidth <= document.querySelector('#center').clientWidth), '横にはみ出さない');
     assert.deepEqual(errors, []);
     await context.close();

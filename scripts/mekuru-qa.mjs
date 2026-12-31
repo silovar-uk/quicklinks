@@ -93,13 +93,9 @@ async function linkCount(page, id) {
   if (MOCK) return page.evaluate(i => count(find('link', i)), id);
   return (await stored(page)).items.find(x => x.id === id)?.clickCount;
 }
-async function promptCount(page, id) {
-  if (MOCK) return page.evaluate(i => find('prompt', i).copyCount, id);
-  return (await stored(page)).promptMemos.find(x => x.id === id)?.copyCount;
-}
 // 試作ではデータの中から条件に合う項目を探す。本番実装では架空データのIDを使う
 async function pick(page, what) {
-  if (!MOCK) return { xAuto: 'link-x-auto', xHandle: 'link-x-handle', yt: 'link-yt', gpt: 'link-gpt', placeholder: 'link-refetch', login: 'link-login', prompt: 'prompt-0' }[what];
+  if (!MOCK) return { xAuto: 'link-x-auto', xHandle: 'link-x-handle', yt: 'link-yt', gpt: 'link-gpt', placeholder: 'link-refetch', login: 'link-login' }[what];
   return page.evaluate(w => {
     const L = links;
     if (w === 'xAuto') return L.find(l => /^Xユーザーの.+さん: 「/.test(l.title)).id;
@@ -108,7 +104,6 @@ async function pick(page, what) {
     if (w === 'gpt') return L.find(l => /chatgpt\.com/.test(l.url)).id;
     if (w === 'placeholder') { const l = L.find(x => x.title === hostOf(x.url) && !isLoginHost(x.url)) || L.find(x => !x.note && !isLoginHost(x.url)); return l.id; }
     if (w === 'login') return L.find(l => isLoginHost(l.url)).id;
-    if (w === 'prompt') return prompts[0].id;
   }, what);
 }
 const deckCount = async page => (await page.locator('#deckCount').innerText()).match(/(\d+)\s*\/\s*(\d+)/).slice(1).map(Number);
@@ -197,20 +192,6 @@ const checks = [
     assert.match(await page.locator('#lib').innerText(), /パワポ/);
     await context.close();
   }),
-  check('P1', 'プロンプト:選ぶと本文全体が出て、行の「コピー」でコピーできる', async b => {
-    const { page, context } = await open(b, PC);
-    await page.locator('[data-rail="prompts"]').click();
-    const id = await pick(page, 'prompt');
-    await page.locator(`#promptList .row[data-id="${id}"] .row-main`).click();
-    const body = MOCK ? await page.evaluate(i => find('prompt', i).body, id) : (await stored(page)).promptMemos.find(x => x.id === id).body;
-    assert.equal((await page.locator('#promptPane .d-body').innerText()).trim(), body.trim(), '本文全体が出ていない');
-    const before = await promptCount(page, id);
-    await page.locator(`#promptList .row[data-id="${id}"] .row-copy`).click(); await page.waitForTimeout(200);
-    assert.equal(await promptCount(page, id), before + 1, 'コピー回数が増えていない');
-    // Windowsのクリップボードは改行をCRLFにするため、そろえてから比べる
-    const clip = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
-    assert.equal(clip.trim(), body.trim(), 'クリップボードの中身が本文と違う'); await context.close();
-  }),
   check('P1', 'スマホ 390×844:いまの1枚が下のバーより上にまるごと見え、幅は画面の8割以上', async b => {
     const { page, context, errors } = await open(b, PHONE);
     const m = await page.evaluate(() => { const c = document.querySelector('#deckTrack .card.is-current').getBoundingClientRect(), bar = document.querySelector('#bottomBar').getBoundingClientRect(); return { h: document.documentElement.scrollWidth > innerWidth, top: c.top, bottom: c.bottom, barTop: bar.top, width: c.width, vw: innerWidth, s: document.querySelector('#searchOpen').getBoundingClientRect().height, a: document.querySelector('#bottomAdd').getBoundingClientRect() }; });
@@ -247,7 +228,6 @@ const checks = [
       const allowed = ['addedAt', 'archived', 'clickCount', 'clickHistory', 'description', 'descriptionSource', 'descriptionUpdatedAt', 'favoriteExpiry', 'favoriteType', 'id', 'isFavorite', 'lastClickedAt', 'note', 'projectName', 'title', 'updatedAt', 'url', 'video', 'xAccount'];
       const s = await stored(page);
       s.items.forEach(x => Object.keys(x).forEach(k => assert.ok(allowed.includes(k), `リンクに新しい項目 ${k}`)));
-      s.promptMemos.forEach(x => assert.deepEqual(Object.keys(x).sort(), ['body', 'categoryName', 'copyCount', 'createdAt', 'id', 'lastCopiedAt', 'title', 'updatedAt']));
       assert.ok(s.items.some(x => x.projectName === '受け入れ確認'), '新しい引き出しで保存されていない');
     }
     await context.close();
@@ -278,11 +258,11 @@ const checks = [
       if (browser !== b) await browser.close();
     }
   }),
-  check('P1', 'スマホ:リンクとプロンプトを行き来しても、それぞれのスクロール位置が戻る', async b => {
+  check('P1', 'スマホ:一覧と管理を行き来しても、一覧のスクロール位置が戻る', async b => {
     const { page, context } = await open(b, PHONE);
     await page.locator('#center').evaluate(n => { n.scrollTop = 700; });
-    await page.locator('#seg [data-seg="prompts"]').click();
-    await page.locator('#seg [data-seg="links"]').click();
+    await page.locator('#manageButton').click();
+    await page.locator('#manageBack').click();
     const top = await page.locator('#center').evaluate(n => n.scrollTop);
     assert.ok(Math.abs(top - 700) <= 2, `戻った位置 ${top}`); await context.close();
   }),
@@ -391,18 +371,6 @@ const checks = [
     const libMoods = await page.locator('#lib .item .mood').allInnerTexts();
     assert.ok(libMoods.every(m => m.trim() === 'ほっこり')); await context.close();
   }),
-  check('P3', '見る長さ:「さっと」はXとショートだけ、「じっくり」はXを含まない', async b => {
-    const { page, context } = await open(b, PC);
-    await page.locator('.kinds [data-kind="quick"]').click();
-    // Xは「X・投稿者」と出る
-    const short = s => /^(X(・.*)?|ショート)$/.test(s.trim());
-    const quick = await page.locator('#deckTrack .card .src').allInnerTexts();
-    assert.ok(quick.length && quick.every(short), `さっと: ${[...new Set(quick)].join(',')}`);
-    await page.locator('.kinds [data-kind="deep"]').click();
-    const deep = await page.locator('#deckTrack .card .src').allInnerTexts();
-    assert.ok(deep.length && !deep.some(short), `じっくり: ${[...new Set(deep)].join(',')}`);
-    await context.close();
-  }),
   check('P3', '削除:束から消え、「元に戻す」で同じ位置に戻る', async b => {
     const { page, context } = await open(b, PC);
     await page.locator('#deckNext').click();
@@ -467,17 +435,6 @@ const checks = [
     assert.equal(await page.evaluate(() => location.hash), '', 'アドレスに #save= が残っている');
     await context.close();
   }),
-  check('P4', 'プロンプト:行でEnterを押すとコピーし、もう一度EnterでAIツールが開く', async b => {
-    const { page, context } = await open(b, PC);
-    await page.locator('[data-rail="prompts"]').click();
-    const pid = await pick(page, 'prompt'), gid = await pick(page, 'gpt');
-    const before = await promptCount(page, pid);
-    await page.locator(`#promptList .row[data-id="${pid}"] .row-main`).focus();
-    await page.keyboard.press('Enter'); await page.waitForTimeout(200);
-    assert.equal(await promptCount(page, pid), before + 1, 'Enterでコピーされない');
-    const r = await newTabOrCount(page, gid, () => page.keyboard.press('Enter'));
-    assert.equal(r.after, r.before + 1, 'AIツールが開いていない'); await context.close();
-  })
 ];
 
 const browser = await chromium.launch({ headless: true });

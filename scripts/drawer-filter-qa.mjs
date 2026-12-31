@@ -39,6 +39,8 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       assert.equal(await name(), 'ぜんぶ');
 
       // 上に並んだ札は、シートを開かずに1回で絞れる。選んだ札は見える所まで動く
+      const over = await page.evaluate(() => { const a = document.querySelector('#drawerStrip').getBoundingClientRect(), b = document.querySelector('.topbar').getBoundingClientRect(); return [a.right <= b.left + 1, b.height, document.querySelector('#drawerBar').offsetHeight]; });
+      assert.ok(over[0] && over[1] === over[2], `${at}: 同期・管理のボタンが札に重なる ${over}`);
       const chip = key => page.locator(`#drawerStrip [data-strip="${key}"]`);
       await chip('旅行').click(); assert.equal(await name(), '旅行');
       assert.equal(await page.locator('#lib .item').count(), 8, `${at}: 上の札で絞れない`);
@@ -69,8 +71,6 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
 
       await page.locator('#drawerClear').click();
       assert.equal(await name(), 'ぜんぶ'); assert.equal(await page.locator('#deck').isVisible(), true, `${at}: めくるが戻らない`);
-      // 「さっと」で見ていても、絞ったときに見えない条件を残さない
-      await page.locator('.kinds [data-kind="deep"]').click();
       await page.locator('#drawerOpen').click(); await page.locator('#dMoods [data-drawer="UNOPENED"]').click();
       assert.equal(await page.locator('#drawerCount').innerText(), '38件'); assert.equal(await page.locator('#lib .item').count(), 38);
       await page.locator('#drawerOpen').click(); await page.locator('#dMoods [data-drawer="FAV"]').click(); assert.equal(await page.locator('#lib .item').count(), 1);

@@ -10,6 +10,7 @@ const context = async init => { const c = await engine.newContext(); await c.rou
 // アプリを動かさず、同じ場所の記憶域だけを触る
 const seed = async (c, entries) => { const p = await c.newPage(); await p.goto(new URL('manifest.webmanifest', BASE).href); await p.evaluate(e => Object.entries(e).forEach(x => localStorage.setItem(...x)), entries); await p.close(); };
 const boot = async (c, wait = true) => { const page = await c.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e))); await page.goto(BASE); if (wait) { await page.waitForFunction(() => window.QLThoughts && window.QuickLinksSync && window.SaveGuard, null, { timeout: 25000 }); await page.waitForTimeout(150); } return { page, errors }; };
+const bare = o => { const { promptMemos, promptCategories, ...x } = o; return JSON.stringify(x); }; // 廃止したプロンプトだけを除いた形
 const raw = p => p.evaluate(() => LibraryStore.read());
 const urls = async p => (await raw(p)).items.map(x => x.url).sort();
 const get = (p, k) => p.evaluate(k => localStorage.getItem(k), k);
@@ -22,18 +23,30 @@ try {
     const { page, errors } = await boot(c);
     assert.equal(await page.evaluate(() => LibraryStore.mode), 'idb'); assert.equal(await get(page, KEY), null); assert.ok(await get(page, MARK));
     const now = await raw(page); const F = ['id', 'title', 'url', 'projectName', 'note', 'addedAt', 'updatedAt'], pick = l => JSON.stringify(l.map(x => F.map(k => x[k])));
-    assert.ok(pick(now.items) === pick(old.items), '中身か並びが変わった'); assert.deepEqual(now.promptMemos.map(x => [x.id, x.title, x.body, x.categoryName]), old.promptMemos.map(x => [x.id, x.title, x.body, x.categoryName])); assert.deepEqual(old.projects.filter(x => !now.projects.includes(x)), []); assert.deepEqual(now.projectColors, old.projectColors);
-    assert.ok((await idb(page, 'archive')).includes(text), '元の文字列が残っていない');
+    assert.ok(pick(now.items) === pick(old.items), '中身か並びが変わった'); assert.equal('promptMemos' in now, false); assert.deepEqual(old.projects.filter(x => !now.projects.includes(x)), []); assert.deepEqual(now.projectColors, old.projectColors);
+    assert.ok((await idb(page, 'archive')).includes(bare(old)), '元の文字列が残っていない');
     await add(page, 'https://qa.test/new'); await page.evaluate(() => LibraryStore.settled());
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ql-wal-')).length), 0);
     await page.reload(); await page.waitForFunction(() => window.QLThoughts); assert.equal((await raw(page)).items.length, 1501); assert.equal(await page.evaluate(() => state.items.length), 1501);
     assert.deepEqual(errors, []); await c.close(); pass('1500件の引っ越しと、そのあとの追加'); }
+  { // 以前の版で引っ越しを済ませた端末:本体・引っ越しの控え・同期前の控えのどこからもプロンプトが消え、リンクは減らない
+    const c = await context(); await seed(c, { [KEY]: bare(lib(30)) }); const a = await boot(c); await a.page.close();
+    const p = await c.newPage(); await p.goto(new URL('manifest.webmanifest', BASE).href);
+    await p.evaluate(old => new Promise((ok, ng) => { localStorage.removeItem('quick-links-prompts-purged-v1'); const r = indexedDB.open('quick-links-library', 1); r.onsuccess = () => { const t = r.result.transaction(['prompts', 'rest', 'gone', 'archive'], 'readwrite');
+      t.objectStore('prompts').put(JSON.stringify(old.promptMemos[0]), 'p1'); t.objectStore('rest').put(JSON.stringify(['要約']), 'promptCategories'); t.objectStore('gone').put('x', 'prompts:p0'); t.objectStore('archive').put(JSON.stringify(old), 'old');
+      t.oncomplete = () => { r.result.close(); ok(); }; t.onerror = () => ng(t.error); }; }), lib(30));
+    await p.evaluate(old => new Promise((ok, ng) => { const r = indexedDB.open('quick-links-backups', 1); r.onupgradeneeded = () => r.result.createObjectStore('backups', { keyPath: 'savedAt' }); r.onsuccess = () => { const t = r.result.transaction('backups', 'readwrite'); t.objectStore('backups').put({ savedAt: '2026-01-01T00:00:00Z', data: { links: old.items, prompts: old.promptMemos, promptCategories: ['要約'] } }); t.oncomplete = () => { r.result.close(); ok(); }; t.onerror = () => ng(t.error); }; }), lib(30)); await p.close();
+    const { page, errors } = await boot(c); await page.evaluate(() => QuickLinksBackups.ready); await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => state.items.length), 30); assert.deepEqual(await idb(page, 'prompts'), []);
+    const all = JSON.stringify([await idb(page, 'rest'), await idb(page, 'archive'), await page.evaluate(() => QuickLinksBackups.list())]);
+    assert.ok(!/要約|本文/.test(all), 'プロンプトが残っている'); const kept = (await idb(page, 'archive')).map(x => JSON.parse(x).items.length); assert.ok(kept.length >= 2 && kept.every(n => n === 30), '控えのリンクが減った');
+    assert.equal(await page.evaluate(() => QuickLinksBackups.list()[0].data.links.length), 30); assert.deepEqual(errors, []); await c.close(); pass('以前のプロンプトだけが、控えからも消える'); }
   { const c = await context(), items = [rec(1), rec(1, { title: '同じID' }), rec(2, { id: undefined }), rec(3, { url: '' })]; await seed(c, { [KEY]: JSON.stringify(lib(0, { items })) });
     const { page } = await boot(c); assert.equal((await raw(page)).items.length, 4, '同じID・IDなし・URLなしの記録が減った'); await page.evaluate(() => LibraryStore.settled()); await page.reload(); await page.waitForFunction(() => window.QLThoughts); assert.equal((await raw(page)).items.length, 4, '開き直すと増える'); await c.close(); pass('壊れかけの記録も減らさない'); }
   for (const [name, init] of [['使えない', () => { Object.defineProperty(window, 'indexedDB', { value: undefined }); }], ['応答しない', () => { IDBFactory.prototype.open = () => ({}); }],
     ['中身を取り違える', () => { const g = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v, k) { return g.call(this, k === 'l3' ? v.replace('メモ3', 'メモ') : v, k); }; }]]) {
     const c = await context(init), text = JSON.stringify(lib(20)); await seed(c, { [KEY]: text });
-    const { page } = await boot(c); assert.equal(await page.evaluate(() => LibraryStore.mode), 'local', name); assert.equal(await get(page, KEY), text); assert.equal(await get(page, MARK), null);
+    const { page } = await boot(c); assert.equal(await page.evaluate(() => LibraryStore.mode), 'local', name); assert.equal(await get(page, KEY), bare(lib(20))); assert.equal(await get(page, MARK), null);
     await add(page, 'https://qa.test/new'); await page.reload(); await page.waitForFunction(() => window.QLThoughts, null, { timeout: 15000 }); assert.equal(await page.evaluate(() => state.items.length), 21); await c.close(); pass('IndexedDBが' + name + '端末では、今までの場所のまま'); }
   { const c = await context(); await seed(c, { [KEY]: JSON.stringify(lib(10)) }); const a = await boot(c); await a.page.close();
     const p = await c.newPage(); await p.addInitScript(() => { const o = IDBFactory.prototype.open; IDBFactory.prototype.open = function (n) { if (n === 'quick-links-library') throw Error('壊れた'); return o.apply(this, arguments); }; });

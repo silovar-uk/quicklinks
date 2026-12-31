@@ -5,6 +5,13 @@
   const LEGACY = ['quick-links-sync-last-good-v1', 'quick-links-sync-previous-good-v1'];
   let cache = [];
   const valid = x => !!x?.savedAt && Array.isArray(x?.data?.links);
+  // 廃止したプロンプトを控えにも残さない
+  const strip = x => {
+    const d = x.data, had = !!(d.prompts?.length || d.promptCategories?.length || d.recovery?.some?.(r => r?.kind === 'prompts'));
+    delete d.prompts; delete d.promptCategories;
+    if (Array.isArray(d.recovery)) d.recovery = d.recovery.filter(r => r?.kind !== 'prompts');
+    return had;
+  };
   const limit = p => new Promise((ok, ng) => { const t = setTimeout(() => ng(Error('IndexedDB timeout')), WAIT); p.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); ng(e); }); });
   const open = () => new Promise((ok, ng) => {
     const r = indexedDB.open(DB, 1);
@@ -42,14 +49,20 @@
   async function migrate() {
     const found = [];
     for (const key of LEGACY) {
-      const raw = localStorage.getItem(key);
+      let raw = localStorage.getItem(key);
       if (!raw) continue;
-      try { const x = JSON.parse(raw); if (valid(x)) found.push({ key, raw, x }); } catch { /* 壊れた控えには触らない */ }
+      try { const x = JSON.parse(raw); if (valid(x)) { if (strip(x)) localStorage.setItem(key, raw = JSON.stringify(x)); found.push({ key, raw, x }); } } catch { /* 壊れた控えには触らない */ }
     }
     if (found.length) await put(found.map(f => f.x));
     else cache = newest(await readAll()).slice(0, KEEP);
     for (const f of found) if (cache.some(x => x.savedAt === f.x.savedAt) && localStorage.getItem(f.key) === f.raw) localStorage.removeItem(f.key);
   }
-  const ready = limit(Promise.resolve().then(migrate)).then(() => true, e => { console.warn('backup migration failed', e); return false; });
+  async function purge() {
+    const had = (await readAll()).filter(x => valid(x) && strip(x));
+    if (!had.length) return;
+    await run('readwrite', s => had.forEach(x => s.put(x)));
+    cache = newest(await readAll()).slice(0, KEEP);
+  }
+  const ready = limit(Promise.resolve().then(migrate).then(purge)).then(() => true, e => { console.warn('backup migration failed', e); return false; });
   window.QuickLinksBackups = { add, list: () => cache.slice(), ready };
 })();

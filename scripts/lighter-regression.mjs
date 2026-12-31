@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 const BASE = process.env.LOCAL_URL || 'http://127.0.0.1:4173/', KEY = 'quick-links-mobile-localstorage-v1';
 const LAST = 'quick-links-sync-last-good-v1', PREV = 'quick-links-sync-previous-good-v1', DAY = 864e5;
 const browser = await chromium.launch();
-const backup = (at, id) => JSON.stringify({ savedAt: at, data: { links: [{ id, title: id, url: `https://qa.test/${id}`, projectName: 'しごと' }], prompts: [], thoughts: [] } });
+const backup = (at, id) => JSON.stringify({ savedAt: at, data: { links: [{ id, title: id, url: `https://qa.test/${id}`, projectName: 'しごと' }], thoughts: [] } });
 async function open({ n = 400, extra = {}, init, viewport = { width: 390, height: 844 }, mobile = true } = {}) {
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, timezoneId: 'Asia/Tokyo' });
   await context.route(u => u.origin !== new URL(BASE).origin, r => r.abort());
