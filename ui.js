@@ -58,10 +58,6 @@ function currentRailKey() {
   if (U.drawer === 'FAV') return 'fav';
   return 'cat:' + U.drawer;
 }
-function readingLabel(kind, name) {
-  const y=categoryReading(kind,name);
-  return y && y!==name ? `<small class="kana-label">${escapeHtml(y)}</small>` : '';
-}
 function tagRank(kind,name,key) {
   const k=tagKey(name);
   if(k===key)return 0;
@@ -77,7 +73,7 @@ function orgHtml(kind = 'links') {
   const canDrag = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
   const label = c.label;
   return `<div class="org-head" id="organizer"><b>${escapeHtml(label)}を整理</b><span>${list.length}個${canDrag ? `・つかんで別の${escapeHtml(label)}へ重ねると統合` : ''}</span><div class="m-row"><button class="btn" type="button" data-org-done>完了</button><button class="btn" type="button" data-ce-open="${kind}">一括編集</button><button class="btn" type="button" data-tidy-open="${kind}">まとめて整理</button></div></div>` +
-    list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}${readingLabel(kind,n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
+    list.map(([n, cnt]) => `<div class="org-row" data-category-kind="${kind}" data-org="${escapeHtml(n)}">${canDrag ? '<span class="org-drag" draggable="true" aria-hidden="true">⋮⋮</span>' : ''}${dot(n)}<span class="nm">${escapeHtml(n)}</span><span class="n">${cnt}件</span><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('');
 }
 function renderRail() {
   const cur = currentRailKey();
@@ -162,7 +158,7 @@ function renderDrawerSheet() {
   const mood = (key, icon, n) => `<button type="button" class="tag tag-mood" data-drawer="${key}" aria-pressed="${U.drawer === key}" ${n || key === 'ALL' ? '' : 'disabled'}>${icon}<span class="nm">${MOODS[key]}</span><span class="n">${n}</span></button>`;
   $('dMoods').innerHTML = mood('ALL', ICON.all, active.length) + mood('UNOPENED', ICON.unopened, active.filter(i => !Number(i.clickCount || 0)).length) + mood('FAV', ICON.star, active.filter(isFavorite).length);
   const names = recentCats(Infinity).filter(n => counts.has(n)).sort((a, b) => (b === U.born) - (a === U.born) || isUncategorizedCategory(a) - isUncategorizedCategory(b));
-  $('dTags').innerHTML = names.map(n => `<button type="button" class="tag${n === U.born ? ' is-born' : ''}" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}" aria-label="${escapeHtml(n)} ${counts.get(n)}件" style="${tileStyle(n)}">${dot(n)}<span class="nm">${capHtml(n)}</span>${readingLabel('links',n)}<span class="n">${counts.get(n)}</span></button>`).join('');
+  $('dTags').innerHTML = names.map(n => `<button type="button" class="tag${n === U.born ? ' is-born' : ''}" data-drawer="${escapeHtml(n)}" aria-pressed="${U.drawer === n}" aria-label="${escapeHtml(n)} ${counts.get(n)}件" style="${tileStyle(n)}">${dot(n)}<span class="nm">${capHtml(n)}</span><span class="n">${counts.get(n)}</span></button>`).join('');
   $('dSort').innerHTML = sortOptions();
 }
 function openDrawerSheet() {
@@ -1387,7 +1383,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
   let selected = '', expanded = false, hasRest = false, i = 0;
   const count = organizerConfig[kind].count;
   const chips = () => [...list.querySelectorAll('.tag:not([data-add])')];
-  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" aria-label="${escapeHtml(name)}${count(name) ? ` ${count(name)}件` : ''}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${capHtml(name)}</span>${readingLabel(kind,name)}${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
+  const chip = (name, tier) => `<button type="button" class="tag" role="option" id="${list.id}-${i++}" data-name="${escapeHtml(name)}" data-tier="${tier}" aria-selected="${String(name === selected)}" aria-label="${escapeHtml(name)}${count(name) ? ` ${count(name)}件` : ''}" style="${tileStyle(name)}">${dot(name)}<span class="nm">${capHtml(name)}</span>${count(name) ? `<span class="n">${count(name)}</span>` : ''}</button>`;
   function setActive(el) {
     chips().forEach(c => c.classList.toggle('is-active', c === el));
     if (el) input.setAttribute('aria-activedescendant', el.id); else input.removeAttribute('aria-activedescendant');
@@ -2282,10 +2278,6 @@ function openOrganizerActions(kind, name) {
     }
     notifyContentChanged('category-reading');
     closeSheet($('actionSheet'));
-    for (const row of document.querySelectorAll('[data-org]')) {
-      if (row.dataset.categoryKind===kind && row.dataset.org===name)
-        row.querySelector('.nm').innerHTML=escapeHtml(name)+readingLabel(kind,name);
-    }
     toast(value ? '読み仮名を保存しました' : '自動の読みに戻しました');
   };
   $('actionMenu').querySelector('[data-org-action="rename"]').onclick = () => {
