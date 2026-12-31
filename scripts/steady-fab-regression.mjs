@@ -35,13 +35,16 @@ for (const [name, engine] of engines) {
 
     if (mobile) {
       const seen = () => page.evaluate(() => document.body.classList.contains('is-quick-seen'));
-      const scrollTo = async y => { await page.locator('#center').evaluate((n, v) => { n.scrollTop = v; }, y); await page.waitForTimeout(90); };
+      const scrollTo = async y => { await page.locator('#center').evaluate((n, v) => { n.scrollTop = v; }, y); await page.waitForTimeout(200); };
+      await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(500); // 並びが落ち着いてから測る
       // 書く欄の下端が画面の下端にそろう位置と、上端が画面の下端にそろう位置
       const { full, gone } = await page.evaluate(() => {
         const c = document.querySelector('#center'), q = document.querySelector('.ql-quick').getBoundingClientRect(), b = c.getBoundingClientRect();
         return { full: q.bottom - b.bottom + c.scrollTop, gone: q.top - b.bottom + c.scrollTop };
       });
-      await scrollTo(full + 30); assert.equal(await seen(), true, label + ' 書く欄が見えている');
+      await scrollTo(full + 30);
+      const geo = await page.evaluate(() => { const r = e => { const b = document.querySelector(e).getBoundingClientRect(); return [b.top, b.bottom]; }; return { center: r('#center'), quick: r('.ql-quick'), scroll: document.querySelector('#center').scrollTop }; });
+      assert.equal(await seen(), true, label + ' 書く欄が見えている ' + JSON.stringify({ full, gone, ...geo }));
       await page.waitForTimeout(250); assert.ok((await box('#ql-thought-fab')).width <= 57, label + ' 丸い');
       // 欄の下端のあたりで指が揺れる
       for (const d of [-6, 2, -8, 1, -5]) { await scrollTo(full + d); assert.equal(await seen(), true, label + ' 境目で形が変わらない'); }
