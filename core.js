@@ -396,11 +396,12 @@ function getProjectColor(name) {
 
 /* ============ 検索・強調(ひらがな→カタカナを同じ文字とみなす) ============ */
 
-function matchesSearch(values, q = state.query) {
+function matchesSearch(values, q = state.query, category) {
   const terms = fold(q).split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
   const haystacks = values.map(fold);
-  return terms.every(term => haystacks.some(value => value.includes(term)));
+  return terms.every(term => haystacks.some(value => value.includes(term)) ||
+    category?.words.some(v=>v.includes(term)) || category?.prefixes.some(v=>v.startsWith(term)));
 }
 
 function highlight(value, q = state.query) {
@@ -519,15 +520,16 @@ const categoryTerms = (() => {
     const prev=cache.get(id);
     if(prev && prev.reading===reading && prev.aliases===aliases)return prev.terms;
     const words=[reading,...splitAliases(aliases)];
-    const terms=new Set(words);
+    const terms=new Set(words), prefixes=new Set();
     for(const word of words){
       const kana=guessReading(word), roman=romanKana(kana);
       terms.add(kana);
-      terms.add(roman);
-      terms.add(roman.replace(/ou/g,'o').replace(/-/g,''));
-      terms.add(roman.replace(/sh/g,'sy').replace(/ch/g,'ty').replace(/syi/g,'si').replace(/tyi/g,'ti').replace(/tsu/g,'tu'));
+      prefixes.add(roman);
+      prefixes.add(roman.replace(/ou/g,'o').replace(/-/g,''));
+      prefixes.add(roman.replace(/sh/g,'sy').replace(/ch/g,'ty').replace(/syi/g,'si').replace(/tyi/g,'ti').replace(/tsu/g,'tu'));
     }
-    const entry={reading,aliases,terms:[...terms].filter(Boolean)};
+    // kaimono の途中の ai などを拾わないよう、ローマ字だけ前方一致。
+    const entry={reading,aliases,terms:{words:[...terms].filter(Boolean).map(fold),prefixes:[...prefixes].filter(Boolean).map(fold)}};
     cache.set(id,entry);
     return entry.terms;
   };
@@ -559,7 +561,7 @@ function searchLinks(q) {
   if (!fold(q).trim()) return [];
   return state.items
     .filter(item => !item.archived)
-    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, ...categoryTerms('links',item.projectName), v.src], q); })
+    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, v.src], q, categoryTerms('links',item.projectName)); })
     .map(item => ({ item, score: relevanceScore([view(item).title, item.projectName, `${item.url} ${item.description || ''} ${item.note}`], q), recent: timeValue(item.lastClickedAt || item.updatedAt || item.addedAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.item);
@@ -568,7 +570,7 @@ function searchLinks(q) {
 function searchPrompts(q) {
   if (!fold(q).trim()) return [];
   return state.promptMemos
-    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName, ...categoryTerms('prompts',memo.categoryName)], q))
+    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName], q, categoryTerms('prompts',memo.categoryName)))
     .map(memo => ({ memo, score: relevanceScore([memo.title, memo.categoryName, memo.body], q), recent: timeValue(memo.lastCopiedAt || memo.updatedAt || memo.createdAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.memo);

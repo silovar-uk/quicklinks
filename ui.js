@@ -65,9 +65,10 @@ function readingLabel(kind, name) {
 function tagRank(kind,name,key) {
   const k=tagKey(name);
   if(k===key)return 0;
-  const keys=categoryTerms(kind,name).map(tagKey);
-  if(keys.includes(key))return 1;
-  if(k.startsWith(key)||keys.some(v=>v.startsWith(key)))return 2;
+  const {words,prefixes}=categoryTerms(kind,name);
+  const keys=words.map(tagKey), romans=prefixes.map(tagKey);
+  if(keys.includes(key)||romans.includes(key))return 1;
+  if(k.startsWith(key)||keys.some(v=>v.startsWith(key))||romans.some(v=>v.startsWith(key)))return 2;
   return k.includes(key)||keys.some(v=>v.includes(key)) ? 3 : 4;
 }
 function orgHtml(kind = 'links') {
@@ -2180,7 +2181,7 @@ function openCategoryEditor(kind) {
     const key=tagKey(query.value);
     const missing=r=>Number(!r.manual)+Number(!splitAliases(r.other.value).length);
     const alpha=(a,b)=>(a.reading.value||a.reading.placeholder).localeCompare(b.reading.value||b.reading.placeholder,'ja');
-    const shown=rows.filter(r=>!key || [r.title.value,r.reading.value,r.other.value,romanKana(r.reading.value)].some(v=>tagKey(v).includes(key)));
+    const shown=rows.filter(r=>!key || [r.title.value,r.reading.value,r.other.value].some(v=>tagKey(v).includes(key)) || tagKey(romanKana(r.reading.value)).startsWith(key));
     shown.sort((a,b)=>(order.value==='count'?b.count-a.count:order.value==='missing'?missing(b)-missing(a):0)||alpha(a,b));
     list.replaceChildren(...shown.map(r=>r.el));
     if(!shown.length)list.textContent='該当する分類がありません';
