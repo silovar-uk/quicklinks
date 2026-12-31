@@ -2671,7 +2671,7 @@ $('dFind').addEventListener('keydown', e => {
 // iPhoneは長押しで contextmenu を出さないので、時間で数える。指が動いたら(スクロール)やめる
 const HOLD_MS = 450, HOLD_SLIP = 10;
 const HOLD_TAGS = '#dTags [data-drawer], #drawerStrip [data-strip], #fTags .tag[data-name]:not([data-new]), #fSug [data-sug]';
-const hold = { timer: 0, el: null, x: 0, y: 0, fired: false, until: 0 };
+const hold = { timer: 0, id: 0, el: null, x: 0, y: 0, fired: false, until: 0 };
 function heldTag(target) {
   const el = target.closest?.(HOLD_TAGS), name = el && (el.dataset.drawer || el.dataset.strip || el.dataset.name || el.dataset.sug);
   if (!name || (el.dataset.strip && MOODS[name])) return null; // 「ぜんぶ」などは引き出しではない
@@ -2690,16 +2690,17 @@ function openHeldDrawer(name) {
 }
 document.addEventListener('pointerdown', e => {
   endHold();
-  hold.fired = false;
+  Object.assign(hold, { fired: false, id: e.pointerId }); // 押している指だけを追う(画面が変わると、置いてあるマウスの動きも届く)
   const tag = e.isPrimary && e.button === 0 && e.pointerType !== 'mouse' && heldTag(e.target);
   if (!tag) return;
   Object.assign(hold, { el: tag.el, x: e.clientX, y: e.clientY });
   tag.el.classList.add('is-holding');
   hold.timer = setTimeout(() => { hold.fired = true; openHeldDrawer(tag.name); }, HOLD_MS);
 });
-document.addEventListener('pointermove', e => { if (hold.el && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLIP) endHold(); });
+document.addEventListener('pointermove', e => { if (hold.el && e.pointerId === hold.id && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLIP) endHold(); });
 // 長押しの指を離したときのクリックで、札や、上に開いた編集のボタンを押さない
-for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, e => {
+  if (e.pointerId !== hold.id) return;
   endHold();
   if (hold.fired) { hold.fired = false; hold.until = performance.now() + 350; }
 }, true);

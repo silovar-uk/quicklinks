@@ -85,7 +85,7 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       const sheets = () => page.evaluate(() => ['drawerSheet', 'actionSheet'].map(id => document.getElementById(id).open));
       const touch = (sel, type, dx = 0, dy = 0) => page.locator(sel).evaluate((el, [type, dx, dy]) => {
         const b = el.getBoundingClientRect();
-        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerType: 'touch', button: type === 'pointermove' ? -1 : 0, clientX: b.x + b.width / 2 + dx, clientY: b.y + b.height / 2 + dy }));
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 77, pointerType: 'touch', button: type === 'pointermove' ? -1 : 0, clientX: b.x + b.width / 2 + dx, clientY: b.y + b.height / 2 + dy }));
       }, [type, dx, dy]);
       const tile = n => `#dTags [data-drawer="${n}"]`;
       await page.locator('#drawerOpen').click();
@@ -124,7 +124,8 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       await page.evaluate(() => openLinkSheet({ url: 'https://qa-drawer.test/new', initialCat: 'まなび' }));
       await page.locator('#fNote').evaluate(el => { el.value = '書きかけ'; });
       const saveTag = n => `#fTags .tag[data-name="${n}"]`;
-      await touch(saveTag('まなび'), 'pointerdown'); await page.waitForTimeout(600); await touch(saveTag('まなび'), 'pointerup'); await page.waitForTimeout(400);
+      await touch(saveTag('まなび'), 'pointerdown'); await page.mouse.move(5, 5); await page.waitForTimeout(600); await touch(saveTag('まなび'), 'pointerup'); await page.waitForTimeout(400);
+      assert.equal((await sheets())[1], true, `${at}: 保存シートの札の長押しで編集が開かない`);
       await page.locator('#orgName').fill('勉強'); await page.locator('#kanaEdit [type="submit"]').click();
       assert.deepEqual(await page.evaluate(() => [document.querySelector('#linkSheet').open, F.cat, document.querySelector('#fNote').value, document.querySelector('#fUrl').value, state.items.length]), [true, '勉強', '書きかけ', 'https://qa-drawer.test/new', count], `${at}: 書きかけが残らない`);
       assert.equal(await page.locator(saveTag('勉強')).getAttribute('aria-selected'), 'true');
