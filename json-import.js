@@ -205,7 +205,11 @@
   $('jsonLinkInspect').addEventListener('click',inspect);
   $('jsonLinkExample').addEventListener('click',async()=>{const example=JSON.stringify({url:'https://example.com/',title:'タイトル',projectName:'メモ',description:'ページの説明',note:'自分メモ',isFavorite:false},null,2);if(await writeClip(example))toast('JSONの形式をコピーしました');else status.textContent='コピーできませんでした。入力欄に表示しました。';if(!input.value.trim()){input.value=example;reset();}});
   commit.addEventListener('click',register);
-  function receive(text){if(!likely(text))return false;show(text);return true}
+  function receive(text){
+    if(window.QLPhraseImport?.receive(text))return true;
+    if(!likely(text))return false;
+    show(text);return true;
+  }
   window.QuickLinksJson={receive};
   document.addEventListener('paste',e=>{
     if(dialog.open)return;
@@ -215,6 +219,6 @@
     if(!allowed)return;
     const text=e.clipboardData?.getData('text/plain')||'';
     if(!likely(text))return;
-    e.preventDefault();e.stopImmediatePropagation();show(text);
+    e.preventDefault();e.stopImmediatePropagation();receive(text);
   },true);
 })();

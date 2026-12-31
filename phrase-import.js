@@ -109,6 +109,11 @@
   };
   input.oninput=()=>{request++;reset();};
   submit.onclick=commit;
+  // Clipboard intake from the mobile + button and the universal search bar.
+  window.QLPhraseImport={receive(text){
+    if(!/"schemaVersion"\s*:\s*"quicklinks-phrases-v1"/.test(String(text)))return false;
+    closeSheet($('searchSheet'));open();input.value=text;inspect();return true;
+  }};
   function route(){
     if(location.hash!=='#sbj-2026')return;
     history.replaceState(null,'',location.pathname+location.search);
