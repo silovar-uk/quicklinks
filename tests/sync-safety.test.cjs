@@ -6,7 +6,7 @@ const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const sync=read('sync.js'),core=read('core.js');
 const slice=(s,a,b)=>{const start=s.indexOf(a),end=s.indexOf(b,start);assert.ok(start>=0&&end>start);return s.slice(start,end);};
-const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(core,"function cleanText(","function safeHttpUrl(")+slice(core,"function xPostIdentity(","function makeXPostMetadata(")+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function linkItem(","  function promptItem(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery,linkItem};")();
+const f=new Function("let n=0;const uid=()=> 'restored-'+(++n);"+slice(core,"function mergeReadings(","function searchLinks(")+slice(core,"function cleanText(","function safeHttpUrl(")+slice(core,"function xPostIdentity(","function makeXPostMetadata(")+slice(sync,"  function clone(","  function defaultMeta(")+slice(sync,"  function linkItem(","  function promptItem(")+slice(sync,"  function ids(","  function recordDeletion(")+slice(sync,"  function mergeField(","  async function masterKey(")+slice(sync,"  function groupCandidate(","  function restoreRecovery(")+"return {mergePayload,resolveConflicts,recoveryCandidate,recoveryKey,pendingRecoveryKey,planRecovery,linkItem};")();
 const rebase=new Function(slice(core,"function equalLocal(","function rebaseLocalNames(")+"return rebaseLocalRecords")();
 const A={id:"a",title:"A",url:"https://example.com/a",projectName:"未分類",note:"",favoriteType:"none",favoriteExpiry:null}, B={...A,id:"b",title:"B",url:"https://example.com/b"};
 const p=(links,tombstones={links:{},prompts:{},thoughts:{}})=>({links,prompts:[],thoughts:[],projects:[],promptCategories:[],projectColors:{},tombstones});
@@ -42,4 +42,16 @@ test('X account metadata survives sync, title edits and older replicas',()=>{
   const kept=f.mergePayload(p([old]),p([fresh]),p([partial]));
   assert.equal(kept.merged.links[0].xAccount.name,'New name');
   assert.equal(f.linkItem({...fresh,url:'https://x.com/example/status/999'}).xAccount,undefined);
+});
+
+test('category reading edits sync independently and resets survive older clients',()=>{
+  const old={'links:仕事':{value:'おしごと',time:1}};
+  const reset={'links:仕事':{value:'',time:2}};
+  const prompt={'prompts:仕事':{value:'しごと',time:3}};
+  const base={...p([A]),readings:old};
+  const local={...base,readings:{...old,...prompt}};
+  const remote={...base,readings:reset};
+  const {merged}=f.mergePayload(base,local,remote);
+  assert.deepEqual(merged.readings,{...reset,...prompt});
+  assert.deepEqual(f.mergePayload(merged,merged,p([A])).merged.readings,merged.readings);
 });
