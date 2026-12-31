@@ -467,10 +467,89 @@ function categoryReading(kind,name) {
   const manual = state.readings?.[readingId(kind,name)]?.value;
   return typeof manual==='string' && manual ? manual : guessReading(name);
 }
+// 別名と読みの更新日時は分ける。別端末で片方を直してももう片方を上書きしない。
+const aliasId = (kind,name) => 'aliases:'+readingId(kind,name);
+function splitAliases(text) {
+  const seen=new Set();
+  return String(text||'').split(/[,，、;；\n]+/).map(normalizeSpaces).filter(v=>{
+    const key=candidateKey(fold(v));
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function categoryAliases(kind,name) {
+  return state.readings[aliasId(kind,name)]?.value || '';
+}
+const romanKana = (() => {
+  const table = new Map();
+  const rows = [
+    ['あいうえお','a i u e o'],['かきくけこ','ka ki ku ke ko'],['さしすせそ','sa shi su se so'],
+    ['たちつてと','ta chi tsu te to'],['なにぬねの','na ni nu ne no'],['はひふへほ','ha hi fu he ho'],
+    ['まみむめも','ma mi mu me mo'],['やゆよ','ya yu yo'],['らりるれろ','ra ri ru re ro'],
+    ['わをん','wa wo n'],['がぎぐげご','ga gi gu ge go'],['ざじずぜぞ','za ji zu ze zo'],
+    ['だぢづでど','da ji zu de do'],['ばびぶべぼ','ba bi bu be bo'],['ぱぴぷぺぽ','pa pi pu pe po'],
+    ['ぁぃぅぇぉゃゅょゔ','a i u e o ya yu yo vu']
+  ];
+  for(const [chars,rom] of rows) [...chars].forEach((c,i)=>table.set(c,rom.split(' ')[i]));
+  [...'きしちにひみりぎじぢびぴ'].forEach((c,i)=>{
+    const base='ky sh ch ny hy my ry gy j j by py'.split(' ')[i];
+    [...'ゃゅょ'].forEach((y,j)=>table.set(c+y,base+'auo'[j]));
+  });
+  for (const pair of 'ふぁfa ふぃfi ふぇfe ふぉfo てぃti でぃdi しぇshe じぇje ちぇche うぃwi うぇwe うぉwo ゔぁva ゔぃvi ゔぇve ゔぉvo'.split(' ')) table.set(pair.slice(0,2),pair.slice(2));
+  return value=>{
+    const s=hira(value);
+    let out='',double=false;
+    for(let i=0;i<s.length;i++){
+      if(s[i]==='っ'){double=true;continue;}
+      if(s[i]==='ー'){out+='-';continue;}
+      let syllable=table.get(s.slice(i,i+2));
+      if(syllable)i++;
+      else syllable=table.get(s[i])||s[i];
+      out+=(double ? syllable[0] : '')+syllable;
+      double=false;
+    }
+    return out;
+  };
+})();
+const categoryTerms = (() => {
+  const cache=new Map();
+  return (kind,name)=>{
+    const id=readingId(kind,name), reading=categoryReading(kind,name), aliases=categoryAliases(kind,name);
+    const prev=cache.get(id);
+    if(prev && prev.reading===reading && prev.aliases===aliases)return prev.terms;
+    const words=[reading,...splitAliases(aliases)];
+    const terms=new Set(words);
+    for(const word of words){
+      const kana=guessReading(word), roman=romanKana(kana);
+      terms.add(kana);
+      terms.add(roman);
+      terms.add(roman.replace(/ou/g,'o').replace(/-/g,''));
+      terms.add(roman.replace(/sh/g,'sy').replace(/ch/g,'ty').replace(/syi/g,'si').replace(/tyi/g,'ti').replace(/tsu/g,'tu'));
+    }
+    const entry={reading,aliases,terms:[...terms].filter(Boolean)};
+    cache.set(id,entry);
+    return entry.terms;
+  };
+})();
+function moveCategoryInfo(kind,changes) {
+  const old=state.readings;
+  const next={...old}, targets=new Set(changes.values());
+  for(const makeId of [readingId,aliasId]){
+    for(const [from,to] of changes) {
+      const src=makeId(kind,from), dst=makeId(kind,to);
+      const time=Math.max(Date.now(),(old[src]?.time||0)+1,(old[dst]?.time||0)+1);
+      if(old[src] && !targets.has(from)) next[src]={time,value:''};
+      if(old[src] || old[dst]) next[dst]={time,value:old[src]?.value||''};
+    }
+  }
+  state.readings=next;
+}
+
 function mergeReadings(...maps) {
   const result={};
   for (const map of maps) for(const [id,r] of Object.entries(map || {})) {
-    if (!/^(links|prompts):/.test(id) || !Number.isFinite(r?.time) || typeof r.value!=='string') continue;
+    if (!/^(?:aliases:)?(links|prompts):/.test(id) || !Number.isFinite(r?.time) || typeof r.value!=='string') continue;
     if (!result[id] || r.time>result[id].time) result[id]={time:r.time,value:r.value};
   }
   return result;
@@ -480,7 +559,7 @@ function searchLinks(q) {
   if (!fold(q).trim()) return [];
   return state.items
     .filter(item => !item.archived)
-    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, categoryReading('links',item.projectName), v.src], q); })
+    .filter(item => { const v = view(item); return matchesSearch([v.title, v.by, v.desc, item.title, item.description, item.note, item.url, item.projectName, ...categoryTerms('links',item.projectName), v.src], q); })
     .map(item => ({ item, score: relevanceScore([view(item).title, item.projectName, `${item.url} ${item.description || ''} ${item.note}`], q), recent: timeValue(item.lastClickedAt || item.updatedAt || item.addedAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.item);
@@ -489,7 +568,7 @@ function searchLinks(q) {
 function searchPrompts(q) {
   if (!fold(q).trim()) return [];
   return state.promptMemos
-    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName, categoryReading('prompts',memo.categoryName)], q))
+    .filter(memo => matchesSearch([memo.title, memo.body, memo.categoryName, ...categoryTerms('prompts',memo.categoryName)], q))
     .map(memo => ({ memo, score: relevanceScore([memo.title, memo.categoryName, memo.body], q), recent: timeValue(memo.lastCopiedAt || memo.updatedAt || memo.createdAt) }))
     .sort((a, b) => b.score - a.score || b.recent - a.recent)
     .map(entry => entry.memo);
@@ -2052,6 +2131,7 @@ function restoreName(list, name, index) {
 }
 
 function performRename(kind, oldName, newName) {
+  moveCategoryInfo(kind,new Map([[oldName,newName]]));
   if (kind === 'links') {
     state.items.forEach(item => { if ((item.projectName || '未分類') === oldName) item.projectName = newName; });
     if (state.projectColors[oldName] && !state.projectColors[newName]) state.projectColors[newName] = state.projectColors[oldName];

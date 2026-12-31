@@ -55,3 +55,10 @@ test('category reading edits sync independently and resets survive older clients
   assert.deepEqual(merged.readings,{...reset,...prompt});
   assert.deepEqual(f.mergePayload(merged,merged,p([A])).merged.readings,merged.readings);
 });
+
+test('aliases sync separately from readings and stay specific to links or prompts',()=>{
+  const local={...p([A]),readings:{'aliases:links:調査':{value:'リサーチ、research',time:2}}};
+  const remote={...p([A]),readings:{'links:調査':{value:'ちょうさ',time:1},'aliases:prompts:調査':{value:'論文',time:3}}};
+  const {merged}=f.mergePayload(null,local,remote);
+  assert.deepEqual(merged.readings,{...local.readings,...remote.readings});
+});

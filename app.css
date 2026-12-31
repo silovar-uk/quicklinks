@@ -793,3 +793,43 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 @media(max-width:899px){
   :is(#fTags,#dTags) .tag .kana-label{grid-column:1/-1;grid-row:3;text-align:left}
 }
+
+/* 分類の一括編集 */
+.org-head [data-ce-open]{background:var(--key);color:var(--onkey);font-weight:700;border-radius:6px}
+#categoryEditor{width:min(920px,96vw);height:min(810px,92dvh);overflow:hidden}
+.ce-head{padding:18px 20px 12px;border-bottom:1px solid var(--line);background:var(--sheet)}
+.ce-head h2{font-size:19px;margin:0 0 12px}
+.ce-head div{display:flex;gap:8px}
+.ce-head select{width:auto;flex:none}
+.ce-head input{min-width:0}
+.ce-head p{font-size:12px;line-height:1.5;color:var(--muted);margin:8px 0 0}
+#ceList{padding:0 20px 20px;overflow:auto;min-height:0;flex:1;overscroll-behavior:contain}
+.ce-row{display:grid;grid-template-columns:1fr 1fr 1.45fr;gap:8px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.ce-row label{min-width:0;display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:650}
+.ce-row small{font-size:11px;color:var(--muted);font-weight:400;margin-left:4px}
+.ce-row .inp{font-weight:400;min-width:0;padding:6px 10px;line-height:1.5}
+.ce-row [data-ce=name]{font-weight:650}
+.ce-row textarea.inp{resize:none;min-height:40px;overflow-y:hidden}
+.ce-hints{grid-column:1/-1;color:var(--muted);font-size:12px}
+.ce-hints button{background:var(--paper);border:0;border-radius:16px;color:var(--accent);padding:6px 10px;margin:2px;font-size:13px}
+.ce-hints button:hover{background:var(--tint)}
+#ceError{padding:8px 16px;background:var(--badbg);color:var(--bad);font-size:13px}
+#categoryEditor .sheet-foot{display:flex;gap:10px;border-top:1px solid var(--line)}
+#categoryEditor .sheet-foot .btn{height:44px}
+@media(max-width:720px){
+  #categoryEditor{width:100%;height:100%;max-height:100%;margin:0;border-radius:0}
+  html.keyboard-open #categoryEditor.full{height:var(--shell-h,100dvh);max-height:var(--shell-h,100dvh)}
+  .ce-head{padding:12px 12px 8px}
+  .ce-head h2{font-size:17px;margin-bottom:8px}
+  .ce-head select{padding:0 5px;max-width:40%}
+  .ce-head input{padding:0 8px}
+  .ce-head input::placeholder{font-size:13px}
+  html.keyboard-open .ce-head p,html.keyboard-open .ce-head h2{display:none}
+  #ceList{padding:0 12px 12px}
+  .ce-row{display:flex;flex-direction:column;gap:6px}
+  .ce-row label{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:center}
+  .ce-row small{display:block;margin:2px 0 0}
+  .ce-row .inp{font-size:16px}
+  .ce-hints{padding-left:0}
+  .ce-hints button{min-height:34px}
+}
