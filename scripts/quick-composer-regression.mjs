@@ -11,12 +11,15 @@ for(const vp of [{width:1366,height:633},{width:390,height:844}]){
  let n=await N();assert.equal(n.length,1);assert.equal(n[0].body,'C# の話 #1 は途中');assert.deepEqual(n[0].tags,['Web','学び']);assert.equal(n[0].task.status,'open');
  assert.equal(await I.inputValue(),'');await p.locator('#toast button').click();assert.equal((await N()).length,0,'取り消し');assert.match(await I.inputValue(),/C#/);
  await I.press('Control+Enter');assert.equal((await N()).length,1,'Ctrl+Enter');
- await p.locator('[data-ql-list=tasks]').click();await I.fill('やること欄');await p.locator('#ql-quick-save').click();n=await N();assert.ok(n[1].task,'やることタブではタスクになる');
+ await p.locator('[data-ql-list=tasks]').click();await I.fill('やること欄'+'の長い名前'.repeat(20));await p.locator('#ql-quick-save').click();n=await N();assert.ok(n[1].task,'やることタブではタスクになる');
  await p.locator('#lib .ql-task-check').first().click();assert.equal((await N()).filter(x=>x.task?.status==='done').length,1);
  await p.locator('[data-ql-list=links]').click();assert.equal(await p.locator('#ql-quick').isVisible(),false);await p.locator('[data-ql-list=all]').click();
  await p.locator('#lib .ta-more').first().click();p.once('dialog',d=>d.accept());await p.locator('.ta-menu:popover-open .danger').click();assert.equal((await N()).length,1,'削除');
  await p.evaluate(()=>{const o=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='quicklinks-thoughts-v1')throw new DOMException('x','QuotaExceededError');return o.call(this,k,v)}});
  await I.fill('満杯');await p.locator('#ql-quick-save').click();assert.equal(await I.inputValue(),'満杯','満杯でも文字が残る');assert.equal(await p.locator('#lib .ql-thought-item').count(),1);
+ // めくる:思ったことはリンクと違う濃い地・大きな字で、長いやることでもカードが広がらない
+ const deck=await p.evaluate(()=>[...document.querySelectorAll('#deckTrack .ql-thought-card')].map(e=>({bg:getComputedStyle(e).backgroundColor,size:parseFloat(getComputedStyle(e.querySelector('.ql-preview-body')).fontSize),w:e.offsetWidth})));
+ assert.ok(deck.length&&deck.every(d=>d.bg==='rgb(11, 24, 31)'&&d.size>=17&&d.w<=Math.min(vp.width,420)),JSON.stringify(deck));
  const small=await p.evaluate(()=>[...document.querySelectorAll('#center button,#center a')].filter(e=>e.offsetParent&&!e.textContent.trim()&&!e.getAttribute('aria-label')).length);assert.equal(small,0,'名前のないボタン');
  assert.deepEqual(errs,[]);console.log('PASS',vp.width);await c.close();}
 await b.close();

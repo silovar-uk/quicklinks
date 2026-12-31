@@ -414,16 +414,23 @@
     if(!isMixed(U)||current?.kind!=='thought')return false;
     return openThoughtReader(current.id,byId('deckTrack')?.children[position]?.querySelector('[data-thought-action="read"]'));
   }
+  // 短い言葉ほど大きく組む。長いものは、行数が入るよう字を小さくする
+  function voiceSize(text) {
+    const s=String(text||'').trim(), lines=s.split('\n').length, len=[...s].length;
+    return len<=36&&lines<=3?'is-short':len<=76&&lines<=4?'is-mid':'is-long';
+  }
   function thoughtDeckHtml(n, i, cur) {
     const latest = Array.isArray(n.history) ? n.history[n.history.length-1] : null;
     const t = task(n);
-    return '<article class="card ql-thought-card' + (i===cur?' is-current':'') +
+    // やることの名前が本文の書き出しと同じなら、くり返さない
+    const sub = t ? [String(n.body).trim().startsWith(taskTitle(n))?'':taskTitle(n),dueText(n)].filter(Boolean).join(' · ') : '';
+    return '<article class="card ql-thought-card '+voiceSize(n.body) + (i===cur?' is-current':'') +
       '" data-id="' + h(n.id) + '" data-has-history="'+(historyOf(n).length>0)+'" data-index="' + i + '" aria-label="' + (i+1) + '枚目、思ったこと">' +
-      '<div class="card-meta"><span class="src">思ったこと</span><span class="mood">' + (t?'タスクあり':'自分の記録') +
-      '</span></div><span class="card-reason">' + h(ago(n.created)) + 'に残した</span>' +
+      '<div class="card-meta">'+SVG.pen+'<span class="src">思ったこと</span><span class="card-reason">' + h(ago(n.created)) + 'に残した</span>' +
+      (t?'<span class="mood">やること</span>':'')+'</div>' +
       '<div class="ql-deck-preview"><button type="button" class="ql-deck-read-body" data-thought-action="read" aria-label="思ったことを読む"><span class="card-title text clamp3 ql-preview-body">' + h(n.body) + '</span></button></div>' +
       previewTools(n,true) +
-      (t ? '<p class="ql-task-subtitle">' + h(taskTitle(n)) + (dueText(n)?' · '+h(dueText(n)):'')+'</p>':'') +
+      (sub ? '<p class="ql-task-subtitle">' + h(sub)+'</p>':'') +
       '<div class="card-actions">' +
       (t?'<button class="btn primary" type="button" data-thought-action="task-toggle">' +
       (t.status==='done'?'再開':'タスク完了')+'</button><button class="btn" type="button" data-thought-action="task-edit">期限・通知</button>' :
