@@ -183,6 +183,7 @@
       thoughts,
       projects: uniq([...(state.projects || []), ...links.map(x => x.projectName)]),
       promptCategories: uniq([...(state.promptCategories || []), ...prompts.map(x => x.categoryName)]),
+      readings: clone(state.readings || {}),
       projectColors: clone(state.projectColors || {}),
       tombstones: clone(meta.tombstones),
       recovery: recoveryInbox(),
@@ -490,6 +491,7 @@
         Array.isArray(R.thoughts) ? R.thoughts : (B.thoughts || []), tomb.thoughts, conflicts),
       projects: mergeSets(B.projects, L.projects, R.projects),
       promptCategories: mergeSets(B.promptCategories, L.promptCategories, R.promptCategories),
+      readings: mergeReadings(B.readings,L.readings,R.readings),
       projectColors: { ...(R.projectColors || {}), ...(L.projectColors || {}) },
       tombstones: tomb,
       recovery,
@@ -900,7 +902,7 @@
   }
   function downloadBackup(b) {
     const data=b.data;
-    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]},recovery:data.recovery||[]};
+    const value={schemaVersion:'quick-links-backup-v2',exportedAt:b.savedAt,readings:data.readings||{},quickLinks:{items:data.links,projects:data.projects,projectColors:data.projectColors},promptMemos:{items:data.prompts||[],categories:data.promptCategories||[]},thoughts:{items:data.thoughts||[]},recovery:data.recovery||[]};
     const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='quick_links_sync_backup_'+String(b.savedAt||'').replace(/[^0-9]/g,'')+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
   }
@@ -967,6 +969,7 @@
     window.dispatchEvent(new CustomEvent('quicklinks:thoughts-apply',{detail:{notes:receivedThoughts}}));
     state.projects = uniq([...(data.projects || []), ...state.items.map(x => x.projectName)]);
     state.promptCategories = uniq([...(data.promptCategories || []), ...state.promptMemos.map(x => x.categoryName)]);
+    state.readings = mergeReadings(state.readings,data.readings);
     state.projectColors = clone(data.projectColors || {});
     meta.tombstones = {links:{},prompts:{},thoughts:{},...clone(data.tombstones || {})};
     meta.base = clone(data);
