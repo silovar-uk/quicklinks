@@ -110,6 +110,7 @@
 
   function linkItem(x) {
     return {
+      ...(x.phrase ? QLPhrases.field(x.phrase) : {}),
       id: String(x.id || ''),
       title: String(x.title || '無題'),
       url: String(x.url || ''),
@@ -240,17 +241,18 @@
     const out = clone(local);
     const rid = new Set((remote.links || []).map(x => x.id));
     const byUrl = new Map();
+    const linkIdentity = x => x.phrase ? QLPhrases.key(x.phrase) : canonicalUrl(x.url);
     (remote.links || []).forEach(x => {
-      const k = canonicalUrl(x.url), list = byUrl.get(k) || [];
+      const k = linkIdentity(x), list = byUrl.get(k) || [];
       list.push(x); byUrl.set(k, list);
     });
     const localCounts=new Map();
-    (out.links || []).forEach(x=>{const k=canonicalUrl(x.url);localCounts.set(k,(localCounts.get(k)||0)+1);});
+    (out.links || []).forEach(x=>{const k=linkIdentity(x);localCounts.set(k,(localCounts.get(k)||0)+1);});
     const used=new Set((out.links || []).filter(x=>rid.has(x.id)).map(x=>x.id));
     out.links = (out.links || []).map(x => {
       if (rid.has(x.id)) return x;
-      const m = byUrl.get(canonicalUrl(x.url)) || [];
-      if(m.length!==1 || localCounts.get(canonicalUrl(x.url))!==1 || used.has(m[0].id)) return x;
+      const m = byUrl.get(linkIdentity(x)) || [];
+      if(m.length!==1 || localCounts.get(linkIdentity(x))!==1 || used.has(m[0].id)) return x;
       used.add(m[0].id);
       return {...x,id:m[0].id};
     });
@@ -305,6 +307,8 @@
       out[f] = mergeField(base?.[f], local?.[f], remote?.[f], kind + '.' + id + '.' + f, conflicts);
     });
     if (kind === 'links') {
+      const phrase = (local.phrase || remote.phrase || base?.phrase) && QLPhrases.merge(local.phrase,remote.phrase,base?.phrase);
+      if (phrase) out.phrase = phrase;
       // ページ説明は機械取得データなので競合ダイアログに出さず、取得時刻が新しい側を採用する。
       const candidates = [local, remote, base]
         .filter(x => x && String(x.description || ''))

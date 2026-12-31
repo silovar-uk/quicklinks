@@ -57,7 +57,7 @@
     readyText=null;commit.disabled=true;commit.textContent='登録';preview.replaceChildren();status.textContent='';
   }
   function plan(items){
-    const seen=new Set(state.items.map(item=>canonicalUrl(item.url)).filter(Boolean));
+    const seen=new Set(state.items.filter(item=>!item.phrase).map(item=>canonicalUrl(item.url)).filter(Boolean));
     return items.map(item=>{
       const key=canonicalUrl(item.url);
       const duplicate=seen.has(key);seen.add(key);

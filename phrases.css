@@ -1,0 +1,31 @@
+.phrase-card.card{background:#fbfefc;border-color:#a1c9be;border-top:4px solid #21705e;gap:4px;padding:10px 14px}
+.phrase-card.is-current{border-color:#21705e}
+.ph-head,.ph-foot{display:flex;align-items:center;gap:6px}
+.ph-head b{font-size:14px;color:#125f4d;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph-head small{color:var(--muted);white-space:nowrap;font-size:11px}
+.phrase-card button{color:var(--ink);background:transparent;border:0;cursor:pointer;font:inherit;padding:0}
+.ph-head button,.ph-foot button{padding:0 9px;background:#e2f0eb;border-radius:7px;white-space:nowrap;font-size:13px;font-weight:650;min-height:33px}
+.ph-foot button{min-height:38px}
+.ph-foot button:first-child{margin-right:auto;color:#145745}
+.ph-foot button:last-child{background:#155f50;color:white;padding:0 15px}
+.phrase-card .ph-face{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;text-align:left;line-height:1.4;font-size:20px;font-weight:650}
+.phrase-card mark,.ph-example mark{color:inherit;background:linear-gradient(transparent 60%,#ffe18a 60%)}
+.ph-face[aria-expanded=true]{font-size:16px}
+.ph-ja{display:block;margin-top:6px;font-size:14px;font-weight:450;line-height:1.55}
+.ph-ja strong{display:block;color:#146553}
+.ph-example{overflow-wrap:anywhere;line-height:1.6}
+#phraseSheet .sheet-body{font-size:14px;line-height:1.6}
+#phraseSheet summary{cursor:pointer;color:var(--accent);font-weight:650;padding:10px 0}
+#phraseSheet textarea{font-size:16px;min-height:110px;margin:10px 0;display:block;width:100%}
+#phrasePreview details{padding:0 12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#phrasePreview summary{font-weight:400;color:var(--ink)}
+#phrasePreview b{display:block;font-size:16px;color:#145745}
+#phrasePreview small{color:var(--muted)}
+#phraseStatus{font-weight:650}
+#linkSheet .json-prompt-actions{flex-wrap:wrap}
+@media(max-width:760px){
+  .phrase-card.card{height:292px}
+  .ph-head button{min-height:36px}
+  .ph-foot button{min-height:42px}
+  .ph-face[aria-expanded=true]{font-size:17px}
+}
