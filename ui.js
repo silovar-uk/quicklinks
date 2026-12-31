@@ -102,6 +102,7 @@ function refreshOrganizer(kind){
   const find=root?.querySelector('.org-find')?.value||'';
   const top=root?.scrollTop||0;
   render();
+  refreshDrawerSheet();
   if(!root)return;
   if(root===$('catMenu')){root.innerHTML=orgHtml(kind);bindOrganizerDrag(root,kind);}
   root.querySelector('.org-find').value=find;
@@ -201,6 +202,14 @@ function openDrawerSheet() {
   filterDrawerSheet();
   showSheet($('drawerSheet'));
   $('dTags').style.minHeight = $('dTags').offsetHeight + 'px'; // 名前で絞っても、シートの高さを変えない
+}
+// 札の編集から戻ったとき、探している言葉とスクロール位置を残したまま、名前と件数だけを新しくする
+function refreshDrawerSheet() {
+  if (!$('drawerSheet').open) return;
+  const body = $('dTags').closest('.sheet-body'), top = body.scrollTop;
+  renderDrawerSheet();
+  filterDrawerSheet();
+  body.scrollTop = top;
 }
 function filterDrawerSheet() {
   const key = tagKey(normalizeSpaces($('dFind').value));
@@ -1029,6 +1038,7 @@ function tidyFinish(done, text) {
   if (!done) return;
   TIDY.picked.clear();
   TIDY.last = { done, text };
+  closeSheet($('drawerSheet')); // 開いたままだと「元に戻す」を押せない
   render();
   toast(text, { action: { label: '元に戻す', fn: () => tidyUndo(done) }, ms: 8000 });
 }
@@ -2360,6 +2370,7 @@ function openOrganizerActions(kind, name) {
     if (trimmed === name) { closeSheet($('actionSheet')); return; }
     if (organizerConfig[kind].names().includes(trimmed)) { closeSheet($('actionSheet')); openMergeDialog(kind, name, trimmed); return; }
     performRename(kind, name, trimmed);
+    if (kind === 'links' && U.drawer === name) U.drawer = trimmed; // 絞っている引き出しなら、絞ったままにする
     closeSheet($('actionSheet'));
     refreshOrganizer(kind);
     toast(`「${name}」を「${trimmed}」へ変更しました`);
@@ -2623,6 +2634,49 @@ $('dFind').addEventListener('keydown', e => {
   e.preventDefault();
   const hits = [...$('dTags').children].filter(el => !el.hidden);
   if (hits.length === 1) showDrawer(hits[0].dataset.drawer); else $('dFind').blur();
+});
+// 「絞る」の札:押すと絞り込み、長押し(マウスは右クリック)でその引き出しの編集を上に重ねて開く。
+// iPhoneは長押しで contextmenu を出さないので、時間で数える。指が動いたら(スクロール)やめる
+const HOLD_MS = 450, HOLD_SLIP = 10;
+const hold = { timer: 0, el: null, x: 0, y: 0, fired: false, until: 0 };
+function endHold() {
+  clearTimeout(hold.timer);
+  hold.el?.classList.remove('is-holding');
+  hold.el = null;
+}
+function openHeldDrawer(name) {
+  endHold();
+  $('dFind').blur(); // 閉じたときに、探す欄へ戻ってキーボードが出ないようにする
+  openOrganizerActions('links', name);
+}
+$('dTags').addEventListener('pointerdown', e => {
+  endHold();
+  hold.fired = false;
+  const el = e.target.closest('[data-drawer]');
+  if (!el || !e.isPrimary || e.button !== 0) return;
+  Object.assign(hold, { el, x: e.clientX, y: e.clientY });
+  el.classList.add('is-holding');
+  hold.timer = setTimeout(() => { hold.fired = true; openHeldDrawer(el.dataset.drawer); }, HOLD_MS);
+});
+document.addEventListener('pointermove', e => { if (hold.el && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLIP) endHold(); });
+// 長押しの指を離したときのクリックで、絞り込みや、上に開いた編集のボタンを押さない
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
+  endHold();
+  if (hold.fired) { hold.fired = false; hold.until = performance.now() + 350; }
+}, true);
+$('dTags').addEventListener('touchend', e => { if (e.cancelable && performance.now() < hold.until) e.preventDefault(); });
+document.addEventListener('click', e => {
+  if (performance.now() >= hold.until) return;
+  hold.until = 0;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+$('dTags').addEventListener('contextmenu', e => {
+  const el = e.target.closest('[data-drawer]');
+  if (!el) return;
+  e.preventDefault();
+  if ($('actionSheet').open) return;
+  if (hold.el) hold.fired = true; // Androidは、数え終わる前に contextmenu が来ることがある
+  openHeldDrawer(el.dataset.drawer);
 });
 $('dSort').addEventListener('change', e => { state.linkSort = e.target.value; save(); closeSheet($('drawerSheet')); render(); $('center').scrollTop = 0; });
 $('deckPrev').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) - 1); });

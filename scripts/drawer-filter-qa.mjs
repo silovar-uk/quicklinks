@@ -80,6 +80,36 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       await page.locator('#drawerOpen').click(); await page.locator('#drawerSheet [data-org-open]').click();
       assert.deepEqual(await page.evaluate(() => [document.querySelector('#drawerSheet').open, document.querySelector('#catSheet').open]), [false, true]);
       await page.locator('#catMenu [data-org-done]').click(); assert.equal(await name(), 'しごと');
+
+      // 札の長押し:絞らずに編集が重なって開き、直して閉じると「絞る」に戻る
+      const sheets = () => page.evaluate(() => ['drawerSheet', 'actionSheet'].map(id => document.getElementById(id).open));
+      const touch = (sel, type, dx = 0, dy = 0) => page.locator(sel).evaluate((el, [type, dx, dy]) => {
+        const b = el.getBoundingClientRect();
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerType: 'touch', button: type === 'pointermove' ? -1 : 0, clientX: b.x + b.width / 2 + dx, clientY: b.y + b.height / 2 + dy }));
+      }, [type, dx, dy]);
+      const tile = n => `#dTags [data-drawer="${n}"]`;
+      await page.locator('#drawerOpen').click();
+      await touch(tile('まなび'), 'pointerdown'); await touch(tile('まなび'), 'pointermove', 0, 30); await page.waitForTimeout(600);
+      assert.deepEqual(await sheets(), [true, false], `${at}: スクロールで編集が開く`);
+      await page.locator('#dFind').fill('ai');
+      await touch(tile('AI記事'), 'pointerdown'); await page.waitForTimeout(600);
+      assert.deepEqual(await sheets(), [true, true], `${at}: 長押しで編集が開かない`);
+      assert.equal(await page.locator('#actionTitle').innerText(), 'AI記事');
+      await touch(tile('AI記事'), 'pointerup');
+      await page.locator('#actionMenu [data-org-action="cancel"]').evaluate(el => el.click());
+      assert.deepEqual(await sheets(), [true, true], `${at}: 指を離しただけで編集のボタンが押される`);
+      await page.waitForTimeout(400);
+      await page.locator('#orgAlias').fill('ニュース'); await page.locator('#kanaEdit [type="submit"]').click();
+      assert.deepEqual(await sheets(), [true, false], `${at}: 保存のあと「絞る」に戻らない`);
+      assert.equal(await page.locator('#dFind').inputValue(), 'ai', `${at}: 探していた言葉が消える`);
+      await page.locator('#dFind').fill('ニュース'); assert.equal(await page.locator('#dTags .tag:visible').count(), 1, `${at}: 足した別名で探せない`);
+      await page.locator('#dFind').fill('');
+      // いま絞っている引き出しの名前を変えても、絞ったまま。右クリックでも開く
+      page.once('dialog', d => d.accept('お仕事'));
+      await page.locator(tile('しごと')).click({ button: 'right' }); await page.locator('#actionMenu [data-org-action="rename"]').click();
+      assert.equal(await page.locator(tile('お仕事')).getAttribute('aria-pressed'), 'true', `${at}: 名前の変更が札に出ない`);
+      assert.equal(await name(), 'お仕事');
+      await page.locator(tile('旅行')).click(); assert.equal(await name(), '旅行', `${at}: 長押しのあと、ふつうに押せない`);
       assert.deepEqual(errors, []); await context.close(); console.log(`PASS ${at}`);
     }
     const { context, page, errors } = await open(browser, { viewport: { width: 1366, height: 768 } });

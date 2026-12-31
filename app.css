@@ -879,3 +879,7 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 @media(max-width:360px){.category-tile .cap{font-size:25px}.category-grid button.category-tile{padding:5px}}
 .category-grid .category-tile.org-more{letter-spacing:normal;justify-items:start}
 .category-grid .category-tile.org-more .alias-line{justify-self:stretch}
+/* 「絞る」の札は長押しで編集。iPhoneの文字選択や吹き出しを出さず、押しているあいだ少し沈める */
+#dTags .tag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;transition:scale .12s ease}
+#dTags .tag.is-holding{scale:.95;transition:scale .4s ease .08s}
+@media(prefers-reduced-motion:reduce){#dTags .tag.is-holding{scale:none}}
