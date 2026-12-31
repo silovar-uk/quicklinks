@@ -105,11 +105,33 @@ for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
       await page.locator('#dFind').fill('ニュース'); assert.equal(await page.locator('#dTags .tag:visible').count(), 1, `${at}: 足した別名で探せない`);
       await page.locator('#dFind').fill('');
       // いま絞っている引き出しの名前を変えても、絞ったまま。右クリックでも開く
-      page.once('dialog', d => d.accept('お仕事'));
-      await page.locator(tile('しごと')).click({ button: 'right' }); await page.locator('#actionMenu [data-org-action="rename"]').click();
+      await page.locator(tile('しごと')).click({ button: 'right' }); 
+      await page.locator('#orgName').fill('旅行'); await page.locator('#kanaEdit [type="submit"]').click();
+      assert.match(await page.locator('#orgNameError').innerText(), /もうあります/, `${at}: 同じ名前を止めない`);
+      await page.locator('#orgName').fill('お仕事'); await page.locator('#orgAlias').fill('業務'); await page.locator('#kanaEdit [type="submit"]').click();
+      assert.deepEqual(await page.evaluate(() => [state.projects.includes('しごと'), categoryAliases('links', 'お仕事'), state.readings[readingId('links', 'お仕事')]?.value || '']), [false, '業務', ''], `${at}: 名前と別名を一度に保存できない`);
       assert.equal(await page.locator(tile('お仕事')).getAttribute('aria-pressed'), 'true', `${at}: 名前の変更が札に出ない`);
       assert.equal(await name(), 'お仕事');
       await page.locator(tile('旅行')).click(); assert.equal(await name(), '旅行', `${at}: 長押しのあと、ふつうに押せない`);
+      // 一覧の上の札も長押しで直せる。「ぜんぶ」は対象外
+      await touch('#drawerStrip [data-strip="ALL"]', 'pointerdown'); await page.waitForTimeout(600);
+      assert.deepEqual(await sheets(), [false, false]);
+      await touch('#drawerStrip [data-strip="旅行"]', 'pointerdown'); await page.waitForTimeout(600); await touch('#drawerStrip [data-strip="旅行"]', 'pointerup'); await page.waitForTimeout(400);
+      await page.locator('#orgName').fill('たび'); await page.locator('#kanaEdit [type="submit"]').click();
+      assert.equal(await name(), 'たび', `${at}: 上の札から名前を変えると絞り込みが外れる`);
+      // 保存シート:書きかけのまま札を直せる。長押しでは保存されない
+      const count = await page.evaluate(() => state.items.length);
+      await page.evaluate(() => openLinkSheet({ url: 'https://qa-drawer.test/new', initialCat: 'まなび' }));
+      await page.locator('#fNote').evaluate(el => { el.value = '書きかけ'; });
+      const saveTag = n => `#fTags .tag[data-name="${n}"]`;
+      await touch(saveTag('まなび'), 'pointerdown'); await page.waitForTimeout(600); await touch(saveTag('まなび'), 'pointerup'); await page.waitForTimeout(400);
+      await page.locator('#orgName').fill('勉強'); await page.locator('#kanaEdit [type="submit"]').click();
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#linkSheet').open, F.cat, document.querySelector('#fNote').value, document.querySelector('#fUrl').value, state.items.length]), [true, '勉強', '書きかけ', 'https://qa-drawer.test/new', count], `${at}: 書きかけが残らない`);
+      assert.equal(await page.locator(saveTag('勉強')).getAttribute('aria-selected'), 'true');
+      // 統合しても保存シートは閉じず、選んでいた札はまとめた先へ移る
+      await page.locator(saveTag('勉強')).click({ button: 'right' }); await page.locator('[data-org-action="merge"]').click();
+      await page.locator('#tidyOther [data-finder-name="たび"]').click(); await page.locator('#tidyGo').click();
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#linkSheet').open, F.cat, state.items.length]), [true, 'たび', count]);
       assert.deepEqual(errors, []); await context.close(); console.log(`PASS ${at}`);
     }
     const { context, page, errors } = await open(browser, { viewport: { width: 1366, height: 768 } });

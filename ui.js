@@ -103,6 +103,7 @@ function refreshOrganizer(kind){
   const top=root?.scrollTop||0;
   render();
   refreshDrawerSheet();
+  refreshSaveTags();
   if(!root)return;
   if(root===$('catMenu')){root.innerHTML=orgHtml(kind);bindOrganizerDrag(root,kind);}
   root.querySelector('.org-find').value=find;
@@ -204,6 +205,23 @@ function openDrawerSheet() {
   $('dTags').style.minHeight = $('dTags').offsetHeight + 'px'; // 名前で絞っても、シートの高さを変えない
 }
 // 札の編集から戻ったとき、探している言葉とスクロール位置を残したまま、名前と件数だけを新しくする
+// 引き出しの名前が変わった・まとめた・消えたとき、絞り込みと、保存シートで選んでいる札も付いていく(to が空なら消えた)
+function followDrawer(kind, from, to) {
+  if (kind !== 'links') return;
+  if (U.drawer === from) U.drawer = to || 'ALL';
+  if (U.born === from) U.born = to;
+  if (F.cat === from) F.cat = to;
+}
+// 保存シートを開いたまま札を直したとき、書きかけの内容と位置を残して、札だけを新しくする
+function refreshSaveTags() {
+  if (!$('linkSheet').open) return;
+  const body = $('fTags').closest('.sheet-body'), top = body.scrollTop;
+  F.sug = []; // 前の名前のおすすめを残さない
+  setCat(F.cat);
+  renderLinkSuggestions();
+  if (!$('fDup').hidden) checkDup();
+  body.scrollTop = top;
+}
 function refreshDrawerSheet() {
   if (!$('drawerSheet').open) return;
   const body = $('dTags').closest('.sheet-body'), top = body.scrollTop;
@@ -1040,6 +1058,7 @@ function tidyFinish(done, text) {
   TIDY.last = { done, text };
   closeSheet($('drawerSheet')); // 開いたままだと「元に戻す」を押せない
   render();
+  refreshSaveTags(); // 保存シートは書きかけがあるので閉じない(元に戻すのは「まとめて整理」から)
   toast(text, { action: { label: '元に戻す', fn: () => tidyUndo(done) }, ms: 8000 });
 }
 function tidyUndo(done) {
@@ -1083,6 +1102,7 @@ function openTidyMerge(picked, { kind = TIDY.kind, preferred = '' } = {}) {
     if (!to) return;
     closeSheet($('actionSheet'));
     const done = mergeCategories(kind, from, to);
+    if (done) from.filter(n => n !== to).forEach(n => followDrawer(kind, n, to));
     if (done) tidyFinish(done, many ? `${done.merges.length}個を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）` : `「${from[0]}」を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）`);
   });
   update();
@@ -2331,8 +2351,11 @@ function openOrganizerActions(kind, name) {
   const canMerge = organizerConfig[kind].names().some(n => n !== name);
   $('actionTitle').textContent = name;
   $('actionMenu').innerHTML = `
-    <form id="kanaEdit">
-      <label for="kanaInput">読み仮名 <small>${state.readings?.[readingId(kind,name)]?.value ? '手動' : '自動推定'}</small></label>
+    <form id="kanaEdit" novalidate>
+      <label for="orgName">名前</label>
+      <input id="orgName" class="inp" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="${escapeHtml(name)}" aria-describedby="orgNameError">
+      <div class="org-name-error" id="orgNameError" role="alert" hidden></div>
+      <label for="kanaInput">読み仮名 <small id="kanaMode">${state.readings?.[readingId(kind,name)]?.value ? '手動' : '自動推定'}</small></label>
       <input id="kanaInput" class="inp" maxlength="120" autocomplete="off" value="${escapeHtml(categoryReading(kind,name))}">
       <small>カタカナでも検索できます。空欄で保存すると自動に戻ります。</small>
       <label for="orgAlias">別名</label>
@@ -2340,43 +2363,52 @@ function openOrganizerActions(kind, name) {
       <div class="ce-hints" id="orgHints"></div>
       <button type="submit" class="btn primary">保存</button>
     </form>
-    <button type="button" data-org-action="rename">名前を変更</button>
     <button type="button" data-org-action="merge" ${canMerge ? '' : 'disabled'}>別の${label}に統合</button>
     ${count === 0 ? `<button type="button" class="danger" data-org-action="delete">この${label}を削除</button>` : ''}
     <button type="button" data-org-action="cancel">閉じる</button>`;
   showSheet($('actionSheet'));
-  const alias=$('orgAlias'), reading=$('kanaInput'), original=reading.value;
-  bindAliasHints($('orgHints'),alias,()=>name);
+  const title=$('orgName'), alias=$('orgAlias'), reading=$('kanaInput'), error=$('orgNameError');
+  const auto=!state.readings?.[readingId(kind,name)]?.value;
+  let shown=reading.value, touched=false; // shown:自分で直していない読み。このままなら手動の読みとして残さない
+  const suggest=bindAliasHints($('orgHints'),alias,()=>title.value);
+  title.oninput=()=>{
+    error.hidden=true;
+    if(auto&&!touched){shown=reading.value=guessReading(normalizeSpaces(title.value));}
+    suggest();
+  };
+  reading.oninput=()=>{touched=true;$('kanaMode').textContent=normalizeSpaces(reading.value)?'手動':'自動推定';};
+  const refuse=(text,to='')=>{
+    error.innerHTML=`<span>${escapeHtml(text)}</span>${to?'<button type="button" class="btn">統合へ進む</button>':''}`;
+    error.hidden=false;
+    if(to)error.querySelector('button').onclick=()=>{closeSheet($('actionSheet'));openMergeDialog(kind,name,to);};
+    title.focus();
+  };
   $('kanaEdit').onsubmit = e => {
     e.preventDefault();
+    const typed=normalizeSpaces(title.value), renamed=typed!==name;
+    if(renamed){
+      if(!tagKey(typed)||['ALL','UNOPENED','FAV','__proto__','constructor','prototype'].includes(typed))return refuse('別の名前を入力してください。');
+      const same=organizerConfig[kind].names().find(n=>n!==name&&tagKey(n)===tagKey(typed));
+      if(same)return refuse(`「${same}」はもうあります。`,same);
+    }
     const before=state.readings;
     const next={...before};
     function update(id,value){
       if(value!==(before[id]?.value||''))next[id]={value,time:Math.max(Date.now(),(before[id]?.time||0)+1)};
     }
-    if(reading.value!==original)update(readingId(kind,name),hira(normalizeSpaces(reading.value)));
+    if(touched&&reading.value!==shown)update(readingId(kind,name),hira(normalizeSpaces(reading.value)));
     update(aliasId(kind,name),splitAliases(alias.value).join('、'));
     state.readings=next;
-    try { save(); } catch {state.readings=before;return;}
-    notifyContentChanged('category-reading');
+    // 名前の変更は、いま入れた読みと別名も新しい名前へ移し、まとめて1回で保存する
+    try { if(renamed)performRename(kind,name,typed); else save(); } catch {state.readings=before;return;}
+    if(renamed)followDrawer(kind,name,typed);
+    else notifyContentChanged('category-reading');
     closeSheet($('actionSheet'));
     refreshOrganizer(kind);
-    toast('読み仮名と別名を保存しました');
-  };
-  $('actionMenu').querySelector('[data-org-action="rename"]').onclick = () => {
-    const newName = prompt(`${label}名を変更`, name);
-    if (newName == null) return;
-    const trimmed = String(newName).trim() || '未分類';
-    if (trimmed === name) { closeSheet($('actionSheet')); return; }
-    if (organizerConfig[kind].names().includes(trimmed)) { closeSheet($('actionSheet')); openMergeDialog(kind, name, trimmed); return; }
-    performRename(kind, name, trimmed);
-    if (kind === 'links' && U.drawer === name) U.drawer = trimmed; // 絞っている引き出しなら、絞ったままにする
-    closeSheet($('actionSheet'));
-    refreshOrganizer(kind);
-    toast(`「${name}」を「${trimmed}」へ変更しました`);
+    toast(renamed?`「${name}」を「${typed}」へ変更しました`:'読み仮名と別名を保存しました');
   };
   $('actionMenu').querySelector('[data-org-action="merge"]').onclick = () => { closeSheet($('actionSheet')); openMergeDialog(kind, name, ''); };
-  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); closeSheet($('actionSheet')); refreshOrganizer(kind); toast(`「${name}」を削除しました`); });
+  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); followDrawer(kind, name, ''); closeSheet($('actionSheet')); refreshOrganizer(kind); toast(`「${name}」を削除しました`); });
   $('actionMenu').querySelector('[data-org-action="cancel"]').onclick = () => closeSheet($('actionSheet'));
 }
 function bindOrganizerDrag(root, kind) {
@@ -2635,10 +2667,17 @@ $('dFind').addEventListener('keydown', e => {
   const hits = [...$('dTags').children].filter(el => !el.hidden);
   if (hits.length === 1) showDrawer(hits[0].dataset.drawer); else $('dFind').blur();
 });
-// 「絞る」の札:押すと絞り込み、長押し(マウスは右クリック)でその引き出しの編集を上に重ねて開く。
+// 引き出しの札(「絞る」・一覧の上・保存シート)の長押しで、その引き出しの編集を上に重ねて開く。マウスは右クリック。
 // iPhoneは長押しで contextmenu を出さないので、時間で数える。指が動いたら(スクロール)やめる
 const HOLD_MS = 450, HOLD_SLIP = 10;
+const HOLD_TAGS = '#dTags [data-drawer], #drawerStrip [data-strip], #fTags .tag[data-name]:not([data-new]), #fSug [data-sug]';
 const hold = { timer: 0, el: null, x: 0, y: 0, fired: false, until: 0 };
+function heldTag(target) {
+  const el = target.closest?.(HOLD_TAGS), name = el && (el.dataset.drawer || el.dataset.strip || el.dataset.name || el.dataset.sug);
+  if (!name || (el.dataset.strip && MOODS[name])) return null; // 「ぜんぶ」などは引き出しではない
+  if (el.closest('#linkSheet') && (F.filing || F.saving)) return null;
+  return { el, name };
+}
 function endHold() {
   clearTimeout(hold.timer);
   hold.el?.classList.remove('is-holding');
@@ -2646,37 +2685,37 @@ function endHold() {
 }
 function openHeldDrawer(name) {
   endHold();
-  $('dFind').blur(); // 閉じたときに、探す欄へ戻ってキーボードが出ないようにする
+  document.activeElement?.blur?.(); // 閉じたときに、打つ欄へ戻ってキーボードが出ないようにする
   openOrganizerActions('links', name);
 }
-$('dTags').addEventListener('pointerdown', e => {
+document.addEventListener('pointerdown', e => {
   endHold();
   hold.fired = false;
-  const el = e.target.closest('[data-drawer]');
-  if (!el || !e.isPrimary || e.button !== 0) return;
-  Object.assign(hold, { el, x: e.clientX, y: e.clientY });
-  el.classList.add('is-holding');
-  hold.timer = setTimeout(() => { hold.fired = true; openHeldDrawer(el.dataset.drawer); }, HOLD_MS);
+  const tag = e.isPrimary && e.button === 0 && e.pointerType !== 'mouse' && heldTag(e.target);
+  if (!tag) return;
+  Object.assign(hold, { el: tag.el, x: e.clientX, y: e.clientY });
+  tag.el.classList.add('is-holding');
+  hold.timer = setTimeout(() => { hold.fired = true; openHeldDrawer(tag.name); }, HOLD_MS);
 });
 document.addEventListener('pointermove', e => { if (hold.el && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLIP) endHold(); });
-// 長押しの指を離したときのクリックで、絞り込みや、上に開いた編集のボタンを押さない
+// 長押しの指を離したときのクリックで、札や、上に開いた編集のボタンを押さない
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
   endHold();
   if (hold.fired) { hold.fired = false; hold.until = performance.now() + 350; }
 }, true);
-$('dTags').addEventListener('touchend', e => { if (e.cancelable && performance.now() < hold.until) e.preventDefault(); });
+document.addEventListener('touchend', e => { if (e.cancelable && performance.now() < hold.until) e.preventDefault(); }, { passive: false });
 document.addEventListener('click', e => {
   if (performance.now() >= hold.until) return;
   hold.until = 0;
   e.preventDefault(); e.stopImmediatePropagation();
 }, true);
-$('dTags').addEventListener('contextmenu', e => {
-  const el = e.target.closest('[data-drawer]');
-  if (!el) return;
+document.addEventListener('contextmenu', e => {
+  const tag = heldTag(e.target);
+  if (!tag) return;
   e.preventDefault();
   if ($('actionSheet').open) return;
   if (hold.el) hold.fired = true; // Androidは、数え終わる前に contextmenu が来ることがある
-  openHeldDrawer(el.dataset.drawer);
+  openHeldDrawer(tag.name);
 });
 $('dSort').addEventListener('change', e => { state.linkSort = e.target.value; save(); closeSheet($('drawerSheet')); render(); $('center').scrollTop = 0; });
 $('deckPrev').addEventListener('click', () => { const mk = deck(U.drawer, U.kind); setPos((window.QLThoughts?.isMixed?.(U) ? window.QLThoughts.currentPos() : mk.pos) - 1); });
