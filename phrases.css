@@ -1,5 +1,24 @@
-.phrase-card.card{background:#fbfefc;border-color:#a1c9be;border-top:4px solid #21705e;gap:4px;padding:10px 14px}
-.phrase-card.is-current{border-color:#21705e}
+/* The scroll-snap slot stays still while the two faces turn together. */
+#deckTrack .card.phrase-card{
+  background:transparent;border:0;padding:0;box-shadow:none;perspective:1800px;
+  height:236px;min-width:0
+}
+.ph-turn{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateY(0deg)}
+.ph-side{
+  position:absolute;inset:0;display:flex;flex-direction:column;gap:4px;padding:10px 14px;
+  background:#fbfefc;border:1px solid var(--line2);border-top-width:4px;border-radius:6px;
+  -webkit-backface-visibility:hidden;backface-visibility:hidden
+}
+.ph-side[inert]{pointer-events:none}
+.phrase-card.is-current .ph-side{border-color:var(--cab);box-shadow:0 2px 0 var(--cab)}
+.ph-side.ph-back{transform:rotateY(180deg);background:#eff9f4;border-top-color:#21705e}
+.ph-revealed .ph-turn{transform:rotateY(-180deg)}
+@media(prefers-reduced-motion:no-preference){
+  .ph-turn{transition:transform 400ms cubic-bezier(.42,0,.25,1)}
+}
+@media(max-width:899px){
+  #deckTrack .card.phrase-card{height:282px}
+}
 .ph-head,.ph-foot{display:flex;align-items:center;gap:6px}
 .ph-head b{font-size:14px;color:#125f4d;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph-head small{color:var(--muted);white-space:nowrap;font-size:11px}
@@ -24,7 +43,6 @@
 #phraseStatus{font-weight:650}
 #linkSheet .json-prompt-actions{flex-wrap:wrap}
 @media(max-width:760px){
-  .phrase-card.card{height:292px}
   .ph-head button{min-height:36px}
   .ph-foot button{min-height:42px}
   .ph-face[aria-expanded=true]{font-size:17px}

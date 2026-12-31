@@ -44,10 +44,10 @@ const QLPhrases = (() => {
     const i = e.focus ? e.sentence.indexOf(e.focus) : -1;
     return i < 0 ? escapeHtml(e.sentence) : escapeHtml(e.sentence.slice(0,i))+'<mark>'+escapeHtml(e.focus)+'</mark>'+escapeHtml(e.sentence.slice(i+e.focus.length));
   }
-  function card(item,i,cur,n=0,answer=false) {
+  function card(item,i,cur,n=0) {
     const p=item.phrase, e=p.examples[n], count=p.examples.length;
     const label=p.rating==='known'?'覚えた':p.rating==='again'?'復習中':'例文';
-    return `<article class="card phrase-card${i===cur?' is-current':''}" data-index="${i}" data-id="${escapeHtml(item.id)}" data-example="${n}" aria-label="${i+1}枚目">
+    const side = answer => `<div class="ph-side${answer?' ph-back':''}"${answer?' inert aria-hidden="true"':''}>
       <div class="ph-head"><b>${escapeHtml(p.expression)}</b>
       ${count>1?`<button type="button" data-ph="next" aria-label="次の例文">${n+1}/${count} ›</button>`:''}
       <small>${label}</small><button type="button" data-more aria-label="解説・出典">•••</button></div>
@@ -58,7 +58,32 @@ const QLPhrases = (() => {
       <div class="ph-foot"><button type="button" data-ph="play" aria-label="例文を読み上げる">▶ 全文</button>
       ${answer?`<button type="button" data-ph="again">まだ</button><button type="button" data-ph="known">覚えた</button>`:
         '<button type="button" data-ph="flip">意味を見る</button>'}
-      </div></article>`;
+      </div></div>`;
+    return `<article class="card phrase-card${i===cur?' is-current':''}" data-index="${i}" data-id="${escapeHtml(item.id)}" data-example="${n}" aria-label="${i+1}枚目">
+      <div class="ph-turn">${side(false)}${side(true)}</div>
+    </article>`;
+  }
+  function flip(node) {
+    const answer=node.classList.toggle('ph-revealed');
+    // Pull back while turning so perspective doesn't clip against the scroll track.
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      const turn=node.querySelector('.ph-turn');
+      turn.animate?.([
+        {translate:'0 0 0',easing:'ease-out'},
+        {translate:'0 0 -220px',offset:0.4,easing:'ease-in'},
+        {translate:'0 0 0'}
+      ],400);
+    }
+    const sides=node.querySelectorAll('.ph-side');
+    const keepFocus=node.contains(document.activeElement);
+    const active=sides[Number(answer)], previous=sides[Number(!answer)];
+    active.removeAttribute('inert');
+    active.removeAttribute('aria-hidden');
+    const face=active.querySelector('.ph-face');
+    face.scrollTop=0;
+    if(keepFocus) face.focus({preventScroll:true});
+    previous.setAttribute('inert','');
+    previous.setAttribute('aria-hidden','true');
   }
   function detail(item) {
     const p=item.phrase;
@@ -101,6 +126,7 @@ const QLPhrases = (() => {
     if(action==='again'||action==='known') refreshLocalLibrary();
     const item=find('link',node.dataset.id), p=item?.phrase;
     if(!p?.examples[n]) {render();return true;}
+    if(action==='flip') {flip(node);return true;}
     if(action==='play') {speak(p.examples[n].sentence,p.lang);return true;}
     if(action==='again'||action==='known') {
       const previous=item.updatedAt;
@@ -110,7 +136,7 @@ const QLPhrases = (() => {
       notifyContentChanged('phrase-review');
       toast(action==='known'?'明日から通常の束では7日後までお休み':'次の束で優先して出します');
     }
-    node.outerHTML=card(item,i,i,action==='next'?(n+1)%p.examples.length:n,action==='flip'&&!node.querySelector('.ph-ja'));
+    node.outerHTML=card(item,i,i,action==='next'?(n+1)%p.examples.length:n);
     if(action==='again'||action==='known') setPos(i+1);
     return true;
   }
