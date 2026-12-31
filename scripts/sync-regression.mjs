@@ -258,7 +258,10 @@ async function testRecoveryButton(name,browserType){
     assert.equal((await stored()).length,25);
     await page.waitForFunction(()=>window.QuickLinksSync&&window.QLThoughts);
     await page.evaluate(()=>{U.view='manage';render();});
-    await page.locator('#recoveryManageButton').click();
+    // 全部を一覧へ戻したあとは、管理に復元のボタンを出さない。引き出しの「GPTで一括URL復元」からは開ける
+    await page.locator('#manageSync button').first().waitFor();
+    assert.equal(await page.locator('#recoveryManageButton').count(),0);
+    await page.evaluate(()=>window.QuickLinksSync.showRecoveryBatch());await page.locator('#recoveryBatchBack').click();
     assert.match(await page.locator('#syncModalBody').innerText(),/仮復帰済み 24件/);
     const initial=(await stored()).find(x=>x.id==='qa-missing-0');
     // 仮復帰した1件は、引き出しの「復元詳細」(#recovery=…)から開いて直す
@@ -330,3 +333,20 @@ async function testRecoveryDuringSync(name,browserType){
   }finally{if(release)release();for(const c of contexts)await c.close();await browser.close();}
 }
 for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testRecoveryDuringSync(name,type);
+
+// 廃止したプロンプト:同期済みの端末も、開くだけで共有側から消しにいく。リンクは減らない
+async function testPromptPurge(name,browserType){
+  const browser=await browserType.launch({headless:true}),context=await browser.newContext();
+  let writes=0;const headers={'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,If-Match,If-None-Match','Access-Control-Expose-Headers':'ETag'};
+  try{
+    await context.route(ENDPOINT+'/**',async route=>{const m=route.request().method();if(m==='PUT')writes++;return route.fulfill(m==='GET'?{status:404,headers,body:'not found'}:{status:204,headers:{...headers,ETag:'"purged"'}});});
+    const page=await context.newPage(),prompts=[{id:'p1',title:'要約',body:'秘密の本文',categoryName:'X'}],state={...stateFixture(),promptMemos:prompts,promptCategories:['X']};
+    const base={schemaVersion:'quick-links-sync-v1',links:state.items,prompts,thoughts:[],projects:['未分類'],promptCategories:['X'],projectColors:{},readings:{},tombstones:{links:{},prompts:{},thoughts:{}}};
+    await openSeeded(page,syncMeta({dirty:false,base}),5000);
+    await page.waitForFunction(()=>{const m=window.QuickLinksSync.getMeta();return m.lastSyncedAt&&!m.dirty&&!m.lastError;},null,{timeout:12000});
+    const r=await page.evaluate(()=>({links:state.items.length,gone:Object.keys(window.QuickLinksSync.getMeta().tombstones.prompts),left:JSON.stringify({...localStorage}).includes('秘密の本文')||JSON.stringify(LibraryStore.read()).includes('秘密の本文')}));
+    assert.ok(writes>=1);assert.deepEqual(r,{links:stateFixture().items.length,gone:['p1'],left:false});
+    console.log(name+' prompt purge: PASS');
+  }finally{await context.close();await browser.close();}
+}
+for(const [name,type] of [['chromium',chromium],['webkit',webkit]])await testPromptPurge(name,type);

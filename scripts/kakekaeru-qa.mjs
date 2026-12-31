@@ -110,7 +110,7 @@ const checks = [
     });
     assert.ok(px.every(x => x >= 16), `文字の大きさ ${px.join(', ')}`); await context.close();
   }),
-  check('P1', 'iPhone SE:文字を打てる欄はすべて16px以上(保存・編集・プロンプト・探す・管理)', async b => {
+  check('P1', 'iPhone SE:文字を打てる欄はすべて16px以上(保存・編集・探す・管理)', async b => {
     const { page, context } = await open(b, SE, mobile);
     const smallFields = where => page.evaluate(where => [...document.querySelectorAll('input, textarea, select')]
       .filter(el => el.getClientRects().length && !['checkbox', 'radio', 'hidden'].includes(el.type) && !el.readOnly)
@@ -120,13 +120,11 @@ const checks = [
     await openAdd(page); small.push(...await smallFields('保存')); await closeAll(page);
     await openEditFirst(page); small.push(...await smallFields('編集')); await closeAll(page);
     await page.locator('#searchOpen').click(); small.push(...await smallFields('探す')); await closeAll(page);
-    await page.locator('#seg [data-seg="prompts"]').click(); await page.locator('#promptAddButton').click(); await page.locator('#promptSheet[open]').waitFor();
-    small.push(...await smallFields('プロンプト')); await closeAll(page);
     await page.locator('#manageButton').click(); await page.locator('#importText').waitFor();
     small.push(...await smallFields('管理'));
     assert.deepEqual(small, [], `16px未満の欄: ${small.join(', ')}`); await context.close();
   }),
-  check('P1', 'スマホ:詳細・編集・プロンプトの編集を開くと、最初のフォーカスは見出し(閉じるボタンに枠が出ない・キーボードを出さない)', async () => {
+  check('P1', 'スマホ:詳細・編集を開くと、最初のフォーカスは見出し(閉じるボタンに枠が出ない・キーボードを出さない)', async () => {
     await eachEngine(async (b, name) => {
       const { page, context } = await open(b, SE, mobile);
       await page.locator('#deckTrack .card [data-more]').first().click(); await page.locator('#detailSheet[open]').waitFor();
@@ -134,10 +132,6 @@ const checks = [
       await page.locator('#detailSheet [data-act="edit"]').click(); await page.locator('#linkSheet[open]').waitFor();
       assert.equal((await active(page)).id, 'linkSheetTitle', `${name}: 編集 ${JSON.stringify(await active(page))}`);
       await closeAll(page);
-      await page.locator('#seg [data-seg="prompts"]').click();
-      await page.locator('#promptList .row-main').first().click(); await page.locator('#detailSheet[open]').waitFor();
-      await page.locator('#detailSheet [data-pedit]').click(); await page.locator('#promptSheet[open]').waitFor();
-      assert.equal((await active(page)).id, 'promptSheetTitle', `${name}: プロンプトの編集 ${JSON.stringify(await active(page))}`);
       await context.close();
     });
   }),
@@ -151,10 +145,10 @@ const checks = [
   check('P1', 'キーボード相当(375×300):短いシートでも中でスクロールでき、文書ごと動かない', async () => {
     await eachEngine(async (b, name) => {
       const { page, context } = await open(b, SE);
-      await page.locator('#seg [data-seg="prompts"]').click(); await page.locator('#promptAddButton').click(); await page.locator('#promptSheet[open]').waitFor();
-      await page.locator('#pTitle').focus();
+      await openEditFirst(page);
+      await page.locator('#fTitle').focus();
       await keyboardUp(page);
-      const m = await page.evaluate(() => { const s = document.querySelector('#promptSheet .sheet-body'); return { kb: document.documentElement.classList.contains('keyboard-open'), sh: s.scrollHeight, ch: s.clientHeight }; });
+      const m = await page.evaluate(() => { const s = document.querySelector('#linkSheet .sheet-body'); return { kb: document.documentElement.classList.contains('keyboard-open'), sh: s.scrollHeight, ch: s.clientHeight }; });
       assert.equal(m.kb, true, `${name}: キーボードが出た扱いにならない`);
       assert.ok(m.sh > m.ch + 80, `${name}: 中でスクロールできる余地がない(${m.sh} / ${m.ch})`);
       await context.close();
@@ -346,22 +340,6 @@ const checks = [
     assert.equal(await page.locator('#fUrl').inputValue(), NEW_URL('fold')); await context.close();
   }),
   // 2026-10「揺らさずに、仕舞う」P2:スマホでは名前の欄をシートに出さない。キーボードの上に見えることは、名前のカードで確かめる(shimau-qa P2)
-  check('P2', 'プロンプト:編集でカテゴリを選び直せる。新しいカテゴリは打ってEnterで作れる', async b => {
-    const { page, context } = await open(b, PC);
-    await page.locator('[data-rail="prompts"]').click();
-    await page.locator('#promptList .row[data-id="prompt-0"] .row-main').click();
-    await page.locator('#promptPane [data-pedit]').click(); await page.locator('#promptSheet[open]').waitFor();
-    assert.equal(await page.locator('#pTags [aria-selected="true"]').getAttribute('data-name'), '要約');
-    await page.locator('#pTags [data-name="翻訳"]').click();
-    await page.locator('#pSave').click();
-    assert.equal((await stored(page)).promptMemos.find(x => x.id === 'prompt-0').categoryName, '翻訳');
-    await page.locator('#promptAddButton').click(); await page.locator('#promptSheet[open]').waitFor();
-    await page.locator('#pCat').fill('新カテゴリ'); await page.locator('#pCat').press('Enter');
-    await page.locator('#pTitle').fill('QAのプロンプト'); await page.locator('#pBody').fill('本文');
-    await page.locator('#pSave').click();
-    assert.equal((await stored(page)).promptMemos.find(x => x.title === 'QAのプロンプト')?.categoryName, '新カテゴリ'); await context.close();
-  }),
-
   // P3 破「札を押せば、掛け替わる」
   check('P3', 'スマホ:束のカードの札を押すと掛け替えのシートが開き、いまの引き出しが選ばれている(キーボードは出さない)', async () => {
     await eachEngine(async (b, name) => {

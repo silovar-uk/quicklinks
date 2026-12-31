@@ -80,7 +80,7 @@ const SKIPPED = [];
 const check = (phase, name, fn) => ({ phase, name, fn });
 const checks = [
   // P1 守「画面は寄らない」
-  check('P1', 'iPhone SE:文字を打てる欄はすべて16px以上(保存・編集・プロンプト・探す・管理)', async b => {
+  check('P1', 'iPhone SE:文字を打てる欄はすべて16px以上(保存・編集・探す・管理)', async b => {
     const { page, context } = await open(b, SE);
     const small = [];
     await page.locator('#bottomAdd').click(); await page.locator('#linkSheet[open]').waitFor();
@@ -88,8 +88,6 @@ const checks = [
     await page.locator('#lib .item .item-more').first().click(); await page.locator('#detailSheet [data-act="edit"]').click(); await page.locator('#linkSheet[open]').waitFor();
     small.push(...await smallFields(page, '編集')); await closeAll(page);
     await openHand(page); small.push(...await smallFields(page, '探す')); await closeAll(page);
-    await page.locator('#seg [data-seg="prompts"]').click(); await page.locator('#promptAddButton').click(); await page.locator('#promptSheet[open]').waitFor();
-    small.push(...await smallFields(page, 'プロンプト')); await closeAll(page);
     await page.locator('#manageButton').click(); await page.locator('#importText').waitFor();
     small.push(...await smallFields(page, '管理'));
     assert.deepEqual(small, [], `16px未満の欄: ${small.join(', ')}`); await context.close();

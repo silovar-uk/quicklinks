@@ -315,7 +315,7 @@ function currentDeckMem(){return {}}
 function urlPreview(){return {host:'x.com'}}
 function videoCardHtml(){return ''}`);
 api(section('function cardHtml(', 'function renderDeck('));
-api(section('function itemHtml(', 'function rowHtml('));
+api(section('function itemHtml(', 'function searchResultList('));
 api(section('function linkDetail(', 'function showSheet('));
 const postFixture={...longPost,id:'test',addedAt:new Date().toISOString(),note:'自分のメモ',description:longText+'<b>文字</b>'};
 for(const fn of ['itemHtml','cardHtml','linkDetail']){
@@ -332,7 +332,7 @@ api(section('function abortFetchController()', 'function setStatus('));
 api(section('function setDescriptionField(', 'function checkDup('));
 api(section('async function startFetch(', 'function showDiff('));
 api(section('async function enrichSavedLink(', '// 手元の一行にURLを貼ったとき'));
-api(section('async function saveLink(', '/* ============ プロンプトの保存シート'));
+api(section('async function saveLink(', '/* ============ 札の掛け替え(計画書4.3)'));
 elements.fUrl.value = 'https://x.com/example/status/555?a=share&s=46';
 elements.fNote.value = '個人メモ';
 const uiMeta=api('makeXPostMetadata')(elements.fUrl.value,{id:'555',handle:'example'},'Example','新規追加する投稿本文。','x-fxtwitter');

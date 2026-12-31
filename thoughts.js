@@ -257,7 +257,7 @@
     return result;
   }
   function isMixed(U) {
-    return U?.view === 'links' && U?.drawer === 'ALL' && U?.kind === 'all'
+    return U?.view === 'links' && U?.drawer === 'ALL'
       && (settings.mode === 'thoughts' || settings.period !== 'all'
         || (settings.mode === 'mixed' && activeNotes().some(n => withinPeriod(n.created))));
   }
@@ -472,8 +472,6 @@ function renderMixedDeck({U, mk, cardHtml, findLink, markShown}) {
     if (order[position]?.kind === 'link') markShown(order[position].id);
     byId('deckPrev').disabled = position <= 0;
     byId('deckNext').disabled = !order.length || position >= order.length-1;
-    document.querySelectorAll('.kinds [data-kind]').forEach(b =>
-      b.setAttribute('aria-pressed',String(b.dataset.kind === U.kind)));
     return true;
   }
   function markCurrent(index) {
@@ -541,7 +539,7 @@ function renderLibrary({U,state,itemHtml}) {
     const root = byId('lib'), head = byId('libHead');
     renderNow();
     if (!root || !head) return;
-    const normal = U.view === 'links' && U.drawer === 'ALL' && U.kind === 'all' && !U.query.trim();
+    const normal = U.view === 'links' && U.drawer === 'ALL' && !U.query.trim();
     // PCで1列の流れにするのは「思ったこと」と「やること」だけ。リンクが混ざる一覧は、多く見渡せる複数列のまま
     root.classList?.toggle?.('is-feed', normal);
     root.classList?.toggle?.('is-notes', normal && (listMode === 'thoughts' || listMode === 'tasks'));
@@ -673,7 +671,7 @@ function renderLibrary({U,state,itemHtml}) {
   function applyTagFilter(value) {
     selectedTag=value||'';
     listMode='thoughts';
-    if (typeof U !== 'undefined') {U.view='links';U.drawer='ALL';U.kind='all';U.query='';U.active=-1}
+    if (typeof U !== 'undefined') {U.view='links';U.drawer='ALL';U.query='';U.active=-1}
     const search=byId('searchInput');if(search) search.value='';
     const sheet=byId('searchSheet');if(sheet?.open) sheet.close();
     byId('ql-list-toggle')?.querySelectorAll('[data-ql-list]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.qlList==='thoughts')));
@@ -874,27 +872,25 @@ function renderLibrary({U,state,itemHtml}) {
     byId('ql-add-link').onclick=()=>byId('addButton')?.click();
     byId('ql-add-thought').onclick=()=>openEditor();
 
-    // One original card carousel. Filters are tucked away in a small disclosure.
-    const filter=document.createElement('details');filter.className='ql-filter-panel';
-    filter.innerHTML=`<summary>表示：<span id="ql-filter-summary">リンク＋思ったこと</span> <span class="ql-filter-hint">調整</span></summary>
+    // 「めくる」に何を出すかの設定。管理画面に置く(管理を初めて開くときに ui.js が決まった場所へ移す)
+    const filter=document.createElement('div');filter.id='ql-deck-settings';
+    filter.innerHTML=`<h3>めくるに出すもの</h3>
       <div class="ql-discovery-tools">
         <label>表示対象<select id="ql-discovery-mode"><option value="mixed">リンク＋思ったこと</option><option value="links">リンクだけ</option><option value="thoughts">思ったことだけ</option></select></label>
         <label>保存した時期<select id="ql-discovery-period"><option value="all">すべて</option><option value="month">1か月前</option><option value="quarter">3か月前</option><option value="year">1年前</option></select></label>
         <label id="ql-ratio-label">思ったことの割合 <output id="ql-ratio-value"></output><input type="range" min="0" max="100" step="10" id="ql-ratio"></label>
-      </div><p class="ql-filter-caption">「さっと」「じっくり」や個別の引き出しでは、従来どおりリンクだけを表示します。</p>`;
-    head.after(filter);
+      </div><p>引き出しで絞っているときは、リンクだけを出します。</p>`;
+    byId('manage').append(filter);
     const mode=byId('ql-discovery-mode'),period=byId('ql-discovery-period'),ratio=byId('ql-ratio');
     mode.value=settings.mode;period.value=settings.period;ratio.value=settings.ratio;
     const changed=()=>{
       settings={mode:mode.value,period:period.value,ratio:Number(ratio.value)};
       saveLocal(SETTINGS_KEY,settings);dirty=true;position=0;
-      byId('ql-filter-summary').textContent=mode.options[mode.selectedIndex].textContent;
       byId('ql-ratio-value').textContent=settings.ratio+'%';
       byId('ql-ratio-label').hidden=mode.value!=='mixed';
       refresh();
     };
     mode.onchange=changed;period.onchange=changed;ratio.onchange=changed;
-    byId('ql-filter-summary').textContent=mode.options[mode.selectedIndex].textContent;
     byId('ql-ratio-value').textContent=settings.ratio+'%';
     byId('ql-ratio-label').hidden=mode.value!=='mixed';
 
@@ -988,7 +984,6 @@ function renderLibrary({U,state,itemHtml}) {
     // Keep visibility synchronous with renderDeck: an observer would shift mobile scroll after restoration.
     const syncVisibility=()=>{
       entry.hidden=deck.hidden;
-      filter.hidden=deck.hidden;
       renderNow();
     };
     window.QLThoughts.syncVisibility=syncVisibility;

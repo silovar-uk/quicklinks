@@ -1,15 +1,10 @@
 /* Quick Links: separate capture, unified discovery and chronological library. */
 .ql-save-entry{display:flex;gap:8px;flex-wrap:wrap;margin:10px 16px 14px}
 .ql-save-entry .btn{min-height:34px}
-.ql-filter-panel{border-top:1px solid var(--line);margin:0 16px 10px;padding-top:7px}
-.ql-filter-panel>summary{display:list-item;width:max-content;max-width:100%;padding:4px 2px;font-size:12px;color:var(--ink2);cursor:pointer}
-.ql-filter-panel>summary::marker{color:var(--muted)}
-.ql-filter-hint{color:var(--muted);margin-left:7px}
 .ql-discovery-tools{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:10px 0}
 .ql-discovery-tools label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
 .ql-discovery-tools select{padding:7px 9px;border:1px solid var(--line2);border-radius:7px;background:var(--sheet);max-width:190px}
 .ql-discovery-tools input{width:140px;accent-color:var(--accent)}
-.ql-filter-caption{margin:8px 0 4px;font-size:11px;color:var(--muted)}
 /* All cards use the pre-existing .card and .track components. */
 .ql-thought-card .card-title{overflow-wrap:anywhere;white-space:pre-wrap}
 .ql-thought-card .card-actions{flex-wrap:wrap}
@@ -34,7 +29,6 @@
 @media (max-width:600px){
   .ql-save-entry{margin:8px 12px 12px}
   .ql-save-entry .btn{flex:1;white-space:nowrap}
-  .ql-filter-panel{margin:0 12px 9px}
   .ql-discovery-tools{gap:8px}
   .ql-discovery-tools label{min-width:0}
   .ql-discovery-tools select{max-width:180px}
@@ -82,14 +76,11 @@
 }
 
 /* Keep the original link library above the fold on compact desktop screens. */
-.ql-filter-caption{font-size:12px}
 .ql-list-toggle button{font-size:12px}
 .ql-thought-foot .btn{font-size:12px}
 @media(min-width:900px){
   .ql-save-entry{margin:2px 16px 4px;justify-content:flex-end}
   .ql-save-entry .btn{min-height:28px;padding:4px 9px;font-size:12px}
-  .ql-filter-panel{margin:0 16px 2px;padding:0;border-top:0}
-  .ql-filter-panel>summary{padding:0;line-height:1.2}
   .deck{padding:4px 0 1px}
   .deck-head{padding-bottom:4px}
 }

@@ -8,7 +8,6 @@ const ICON = {
   all: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/></svg>',
   unopened: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="f" cx="12" cy="12" r="2.5"/></svg>',
   star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.3 7.2 18.9l.9-5.4-3.9-3.8 5.4-.8z"/></svg>',
-  prompt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h4l10-10-4-4L5 15v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.1L10.6 2.5L13.4 2.5L13.7 5.1L15.7 5.9L17.7 4.3L19.7 6.3L18.1 8.3L18.9 10.3L21.5 10.6L21.5 13.4L18.9 13.7L18.1 15.7L19.7 17.7L17.7 19.7L15.7 18.1L13.7 18.9L13.4 21.5L10.6 21.5L10.3 18.9L8.3 18.1L6.3 19.7L4.3 17.7L5.9 15.7L5.1 13.7L2.5 13.4L2.5 10.6L5.1 10.3L5.9 8.3L4.3 6.3L6.3 4.3L8.3 5.9Z"/><circle cx="12" cy="12" r="2.9"/></svg>',
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="5" cy="12" r="1.5"/><circle class="f" cx="12" cy="12" r="1.5"/><circle class="f" cx="19" cy="12" r="1.5"/></svg>',
   undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
@@ -20,14 +19,14 @@ const ICON = {
 const U = { view: 'links', drawer: 'ALL', kind: 'all', query: '', active: -1, sel: null, organize: false, scroll: {} };
 const mqHand = matchMedia('(max-width: 899px)');
 const hand = () => mqHand.matches;
-const find = (kind, id) => (kind === 'link' ? state.items : state.promptMemos).find(x => x.id === id);
+const find = (kind, id) => state.items.find(x => x.id === id);
 const dot = name => `<span class="dot" style="--c:${escapeHtml(getProjectColor(name).border || getProjectColor(name).text || '#bbb')}" aria-hidden="true"></span>`;
 
 /* ============ フォーカスの保存・復元(innerHTML再描画でbodyへ落ちるのを防ぐ) ============ */
 function focusLocator(el) {
   if (!el || el === document.body) return null;
   if (el.id) return { by: 'id', value: el.id };
-  for (const attr of ['data-rail', 'data-kind', 'data-seg', 'data-strip', 'data-id', 'data-cat', 'data-org']) {
+  for (const attr of ['data-rail', 'data-strip', 'data-id', 'data-cat', 'data-org']) {
     if (el.hasAttribute(attr)) return { by: 'attr', attr, value: el.getAttribute(attr) };
   }
   return null;
@@ -52,7 +51,6 @@ function railItem(key, icon, name, n, current) {
 }
 function currentRailKey() {
   if (U.view === 'manage') return 'manage';
-  if (U.view === 'prompts') return 'prompts';
   if (U.drawer === 'ALL') return 'all';
   if (U.drawer === 'UNOPENED') return 'unopened';
   if (U.drawer === 'FAV') return 'fav';
@@ -115,7 +113,7 @@ function renderRail() {
   const favs = state.items.filter(i => !i.archived && isFavorite(i)).length;
   const drawers = U.organize ? orgHtml() : moodCounts().map(([n, c]) => railItem('cat:' + n, dot(n), n, c, String(cur === 'cat:' + n))).join('') + railItem('organize', ICON.organize, '引き出しを整理', '', 'false');
   const activeLinks = state.items.filter(i => !i.archived).length;
-  $('rail').innerHTML = `<div class="rail-label">リンク</div>${railItem('all', ICON.all, 'ぜんぶ', activeLinks, String(cur === 'all'))}${railItem('unopened', ICON.unopened, 'まだ開いていない', state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length, String(cur === 'unopened'))}${favs ? railItem('fav', ICON.star, 'お気に入り', favs, String(cur === 'fav')) : ''}<div class="rail-label">引き出しで絞る</div>${drawers}<div class="rail-label">プロンプト</div>${railItem('prompts', ICON.prompt, 'すべてのプロンプト', state.promptMemos.length, String(cur === 'prompts'))}<div class="rail-sep"></div>${railItem('manage', ICON.gear, '管理', '', String(cur === 'manage'))}`;
+  $('rail').innerHTML = `<div class="rail-label">リンク</div>${railItem('all', ICON.all, 'ぜんぶ', activeLinks, String(cur === 'all'))}${railItem('unopened', ICON.unopened, 'まだ開いていない', state.items.filter(i => !i.archived && !Number(i.clickCount || 0)).length, String(cur === 'unopened'))}${favs ? railItem('fav', ICON.star, 'お気に入り', favs, String(cur === 'fav')) : ''}<div class="rail-label">引き出しで絞る</div>${drawers}<div class="rail-sep"></div>${railItem('manage', ICON.gear, '管理', '', String(cur === 'manage'))}`;
   if (U.organize) bindOrganizerDrag($('rail'), 'links');
   noteArrival();
   playArrival($$('#rail [data-rail]').find(el => el.dataset.rail === 'cat:' + arrival.name)?.querySelector('.n'));
@@ -149,13 +147,9 @@ const sortOptions = () => SORTS.map(([v, t]) => `<option value="${v}" ${state.li
 // スマホで引き出しを絞っているか。このあいだは「めくる」を隠して、該当する一覧だけを見せる
 const narrowed = () => hand() && U.drawer !== 'ALL';
 mqHand.addEventListener('change', () => { if (U.view === 'links' && U.drawer !== 'ALL') render(); });
-// 上の種類の切り替えと、スマホの「いま見ている引き出し」のボタン。ボタンは作り直さず、文字と色だけを変える(揺らさない)
+// スマホの「いま見ている引き出し」のボタン。作り直さず、文字と色だけを変える(揺らさない)
 function renderTop() {
-  const seg = U.view === 'prompts' ? 'prompts' : 'links';
-  $$('#seg [data-seg]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.seg === seg)));
   const active = state.items.filter(i => !i.archived);
-  $('segLinks').textContent = active.length;
-  $('segPrompts').textContent = state.promptMemos.length;
   const bar = $('drawerBar'), on = U.drawer !== 'ALL';
   bar.hidden = U.view !== 'links';
   bar.classList.toggle('is-on', on);
@@ -206,8 +200,7 @@ function openDrawerSheet() {
 }
 // 札の編集から戻ったとき、探している言葉とスクロール位置を残したまま、名前と件数だけを新しくする
 // 引き出しの名前が変わった・まとめた・消えたとき、絞り込みと、保存シートで選んでいる札も付いていく(to が空なら消えた)
-function followDrawer(kind, from, to) {
-  if (kind !== 'links') return;
+function followDrawer(from, to) {
   if (U.drawer === from) U.drawer = to || 'ALL';
   if (U.born === from) U.born = to;
   if (F.cat === from) F.cat = to;
@@ -237,8 +230,7 @@ function filterDrawerSheet() {
 }
 function showDrawer(name) {
   if (document.activeElement === $('dFind')) $('dFind').blur();
-  // 絞った画面には「さっと・じっくり」の切り替えが出ないので、ぜんぶの長さで見せる
-  Object.assign(U, { view: 'links', drawer: name, kind: 'all' });
+  Object.assign(U, { view: 'links', drawer: name });
   closeSheet($('drawerSheet'));
   render();
   $('center').scrollTop = 0;
@@ -293,7 +285,6 @@ function renderDeck() {
   if (window.QLThoughts?.renderMixedDeck?.({ U, mk, cardHtml, findLink: id => find('link', id), markShown })) return;
   const n = mk.order.length, pos = Math.min(mk.pos, Math.max(0, n - 1));
   $('deckCount').textContent = n ? `今日の束 ${pos + 1} / ${n}` : '';
-  $$('.kinds [data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === U.kind)));
   const track = $('deckTrack');
   track.innerHTML = n
     ? deckCards(n, pos, i => mk.order[i], i => cardHtml(find('link', mk.order[i]), i, pos, mk.mem)) + `<div class="card-end">今日の束はここまで。<br>明日はまた違う順番で並びます。</div>`
@@ -333,9 +324,6 @@ function passesUi(item) {
   if (U.drawer === 'UNOPENED' && Number(item.clickCount || 0) > 0) return false;
   if (U.drawer === 'FAV' && !isFavorite(item)) return false;
   if (!['ALL', 'UNOPENED', 'FAV'].includes(U.drawer) && (item.projectName || '未分類') !== U.drawer) return false;
-  const k = item.phrase ? 'quick' : sourceOf(item.url).kind;
-  if (U.kind === 'quick' && k !== 'quick') return false;
-  if (U.kind === 'deep' && k !== 'deep') return false;
   return true;
 }
 // 一覧は少しずつ描く(件数・検索・並べ替えは、いつも全件が対象)。
@@ -456,14 +444,9 @@ function toggleFav(id) {
   document.querySelector(`#lib .item[data-id="${CSS.escape(id)}"] [data-fav]`)?.focus({ preventScroll: true });
   if (!on) toast('お気に入りから外しました', { action: { label: '元に戻す', fn: () => toggleFav(id) }, ms: 5000 });
 }
-function rowHtml(p, q = '', idx = null) {
-  return `<div class="row${(idx !== null && idx === U.active) || (U.sel && U.sel.id === p.id && U.view === 'prompts') ? ' is-active' : ''}" data-kind="prompt" data-id="${escapeHtml(p.id)}" id="row-${escapeHtml(p.id)}"><button class="row-main" type="button">${dot(p.categoryName)}<span class="title">${highlight(p.title, q)}</span><span class="meta"><span>${escapeHtml(p.categoryName)}</span><span>${p.body.length.toLocaleString()}字</span><span>${Number(p.copyCount || 0)}回</span></span></button><button class="row-copy" type="button" aria-label="${escapeHtml(p.title)}をコピー">コピー</button></div>`;
-}
 function searchResultList() {
   const q = U.query.trim();
-  const links = q ? searchLinks(q) : [];
-  const prompts = q ? searchPrompts(q) : [];
-  return { links, prompts, combined: [...links.map(item => ({ kind: 'link', item })), ...prompts.slice(0, 20).map(item => ({ kind: 'prompt', item }))] };
+  return q ? searchLinks(q) : [];
 }
 function urlIntentHtml(url, { compact = false } = {}) {
   const dup = findDuplicate(url);
@@ -506,7 +489,6 @@ function focusSavedItem(id) {
   if (hand()) { keepPlace(render); $('item-' + id)?.classList.add('flash'); return; }
   U.view = 'links';
   U.drawer = 'ALL';
-  U.kind = 'all';
   listPage.reveal = id;
   render();
   const el = $('item-' + id);
@@ -708,7 +690,7 @@ function makeFinder(root, { kind, names, counts, selected = '', newable = false,
   root.classList.add('finder');
   root.innerHTML = `<div class="finder-find"><input class="inp" type="text" data-finder-input enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" aria-label="${escapeHtml(label)}を名前・よみ・別名で探す" placeholder="${newable ? '名前・よみ・別名で探す・新しく作る' : '名前・よみ・別名で探す'}"><div class="finder-list" role="group" aria-label="${escapeHtml(label)}"></div></div><div class="finder-chosen" hidden></div>`;
   const input = root.querySelector('input'), box = root.querySelector('.finder-list'), chosen = root.querySelector('.finder-chosen'), find = root.querySelector('.finder-find');
-  const row = (n, isNew) => `<button type="button" data-finder-name="${escapeHtml(n)}"${isNew ? ' class="is-new"' : ''}>${isNew ? '' : kind === 'links' ? dot(n) : ''}<span class="nm">${isNew ? `＋「${escapeHtml(n)}」を新しく作る` : escapeHtml(n)}</span>${isNew ? '' : `<span class="n">${counts.get(n) || 0}件</span>`}</button>`;
+  const row = (n, isNew) => `<button type="button" data-finder-name="${escapeHtml(n)}"${isNew ? ' class="is-new"' : ''}>${isNew ? '' : dot(n)}<span class="nm">${isNew ? `＋「${escapeHtml(n)}」を新しく作る` : escapeHtml(n)}</span>${isNew ? '' : `<span class="n">${counts.get(n) || 0}件</span>`}</button>`;
   function draw() {
     const raw = normalizeSpaces(input.value).slice(0, 40), key = tagKey(raw);
     const rank = n => tagRank(kind,n,key);
@@ -721,7 +703,7 @@ function makeFinder(root, { kind, names, counts, selected = '', newable = false,
     value = name;
     find.hidden = !!name;
     chosen.hidden = !name;
-    chosen.innerHTML = name ? `${kind === 'links' ? dot(name) : ''}<b>${escapeHtml(name)}</b>${names.includes(name) ? '' : '<small>新しく作る</small>'}<button class="btn" type="button" data-finder-change>変える</button>` : '';
+    chosen.innerHTML = name ? `${dot(name)}<b>${escapeHtml(name)}</b>${names.includes(name) ? '' : '<small>新しく作る</small>'}<button class="btn" type="button" data-finder-change>変える</button>` : '';
     onChange?.(name);
   }
   input.addEventListener('input', draw);
@@ -854,17 +836,15 @@ function renderLib() {
       $('lib').classList.add('list1');
       return;
     }
-    const r = searchResultList();
+    const links = searchResultList();
     $('libTitle').textContent = `「${q}」`;
-    $('libCount').textContent = `${r.links.length + r.prompts.length}件`;
+    $('libCount').textContent = `${links.length}件`;
     sel.hidden = true;
-    const page = pageList(r.links, 'search');
-    let i = 0, html = bulkSearchButton(r.links);
-    if (r.links.length) {
-      html += `<div class="group-head">リンク <span class="n">${r.links.length}件</span></div><div class="grid">${page.list.map(l => itemHtml(l, q, i++)).join('')}</div>${page.more}`;
+    const page = pageList(links, 'search');
+    let i = 0, html = bulkSearchButton(links);
+    if (links.length) {
+      html += `<div class="group-head">リンク <span class="n">${links.length}件</span></div><div class="grid">${page.list.map(l => itemHtml(l, q, i++)).join('')}</div>${page.more}`;
     }
-    i = r.links.length;
-    if (r.prompts.length) html += `<div class="group-head">プロンプト <span class="n">${r.prompts.length}件</span></div><div role="list">${r.prompts.slice(0, 20).map(p => rowHtml(p, q, i++)).join('')}</div>`;
     $('lib').innerHTML = html || `<div class="empty"><b>見つかりませんでした</b>別の言葉か、ひらがなで打ってみてください。</div>`;
     $('lib').classList.add('list1');
     return;
@@ -874,13 +854,13 @@ function renderLib() {
   const name = drawerTitle();
   const list = libList();
   const recoveryBulk=U.drawer==='復元待ち（元URL未特定）'?'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0"><button type="button" class="btn primary" data-recovery-batch>GPTで一括URL復元</button><span class="n">検索対象をまとめて出力・結果を一括入力</span></div>':'';
-  $('libTitle').textContent = name + (U.kind === 'quick' ? '(さっと)' : U.kind === 'deep' ? '(じっくり)' : '');
+  $('libTitle').textContent = name;
   $('libCount').textContent = `${list.length}件 / 全${state.items.filter(x=>!x.archived).length}件`;
   sel.innerHTML = sortOptions();
   if (!list.length) { $('lib').innerHTML = recoveryBulk+`<div class="empty"><b>まだありません</b>「保存」から追加できます。</div>`; return; }
   if (state.linkSort === 'recent' || state.linkSort === 'oldest') {
     const monthOf = l => { const d = new Date(l.addedAt); return `${d.getFullYear()}年${d.getMonth() + 1}月`; };
-    const page = pageList(list, 'lib', { dateOf: state.linkSort === 'recent' && U.drawer === 'ALL' && U.kind === 'all' ? l => timeValue(l.addedAt) : null });
+    const page = pageList(list, 'lib', { dateOf: state.linkSort === 'recent' && U.drawer === 'ALL' ? l => timeValue(l.addedAt) : null });
     const total = new Map(), groups = new Map();
     list.forEach(l => { const k = monthOf(l); total.set(k, (total.get(k) || 0) + 1); });
     page.list.forEach(l => { const k = monthOf(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
@@ -892,43 +872,26 @@ function renderLib() {
   if(recoveryBulk)$('lib').insertAdjacentHTML('afterbegin',recoveryBulk);
 }
 
-/* ============ プロンプト ============ */
-function promptDetail(p) {
-  return `<div class="d"><div class="d-top"><span class="d-cat">${dot(p.categoryName)}${escapeHtml(p.categoryName)}</span><h2>${escapeHtml(p.title)}</h2><div class="d-facts"><span>${p.body.length.toLocaleString()}字</span><span>${Number(p.copyCount || 0)}回コピー</span></div></div><div class="d-actions"><button class="btn primary" type="button" data-pcopy="${escapeHtml(p.id)}">コピー</button><button class="btn" type="button" data-pedit="${escapeHtml(p.id)}">編集</button></div><div class="d-sec"><h3>本文</h3><pre class="d-body">${escapeHtml(p.body)}</pre></div></div>`;
-}
-function renderPrompts() {
-  const show = U.view === 'prompts' && !U.query.trim();
-  $('pview').hidden = !show;
-  if (!show) return;
-  const recent = getRecentPrompts();
-  const dormant = getDormantPrompt(recent);
-  $('reuse').innerHTML = recent.length || dormant
-    ? `<span class="lab">最近</span>${recent.map(p => `<button type="button" data-copy="${escapeHtml(p.id)}">${escapeHtml(p.title)}</button>`).join('')}${dormant ? `<span class="lab">久しぶり</span><button type="button" class="dormant" data-copy="${escapeHtml(dormant.memo.id)}">${escapeHtml(dormant.memo.title)}</button>` : ''}`
-    : '';
-  const list = state.promptMemos.slice().sort((a, b) => Number(b.copyCount || 0) - Number(a.copyCount || 0) || timeValue(b.updatedAt) - timeValue(a.updatedAt));
-  $('promptList').innerHTML = list.map(p => rowHtml(p)).join('') || `<div class="empty"><b>まだありません</b>「＋ プロンプトを保存」から追加できます。</div>`;
-  const sel = U.sel && U.sel.kind === 'prompt' ? find('prompt', U.sel.id) : null;
-  $('promptPane').innerHTML = sel ? promptDetail(sel) : `<div class="hints"><h2>プロンプト</h2><div class="hint-row"><span class="kbd">クリック</span><span>本文を右に出す</span></div><div class="hint-row"><span class="kbd">コピー</span><span>そのままコピー</span></div></div>`;
-}
-
 /* ============ 管理 ============ */
 function renderManage() {
   const el = $('manage');
   if (el.dataset.built !== '1') {
     el.dataset.built = '1';
-    el.innerHTML = `<h2>管理</h2>
+    const deckSettings = $('ql-deck-settings'); // 「めくる」の設定(thoughts.js が作る)
+    el.innerHTML = `<div class="m-top"><button class="btn" type="button" id="manageBack">← 一覧へ</button><h2>管理</h2></div>
       <div class="m-sec" id="tidy"></div>
       <div class="m-sec" id="manageSync"></div>
       <div class="m-sec" id="care"></div>
+      <div class="m-sec" id="deckSettings"></div>
       <div class="m-sec"><h3>データ</h3><p>JSONで書き出し・読み込みができます。形式はこれまでと同じです。</p>
-        <div class="m-row"><button class="btn" type="button" id="exportBtn">JSONを書き出す</button><button class="btn" type="button" data-save-find>消えたリンクを探す</button></div>
+        <div class="m-row"><button class="btn" type="button" id="exportBtn">JSONを書き出す</button></div>
         <div class="m-row"><textarea id="importText" class="textarea" placeholder="ここにJSONを貼り付け"></textarea></div>
         <div class="m-row"><label class="switch"><input type="radio" name="importMode" id="importModeMerge" value="merge" checked>統合</label><label class="switch"><input type="radio" name="importMode" id="importModeReplace" value="replace">置き換え</label><button class="btn primary" type="button" id="runImportBtn">取り込む</button></div>
       </div>
-      <div class="m-sec"><h3>ブックマークレット</h3><p>「Quick Linksに追加」をブックマークバーへドラッグしておくと、見ているページをその場で保存・更新できます。</p>
+      <details class="m-sec m-fold"><summary>ブックマークレット</summary><p>「Quick Linksに追加」をブックマークバーへドラッグしておくと、見ているページをその場で保存・更新できます。</p>
         <div class="m-row"><a class="btn" id="bookmarkletLink" href="#">Quick Linksに追加</a></div>
-      </div>
-      <div class="m-sec"><h3>iPhoneの共有から保存</h3><p>ショートカットを作ると、Xのアプリなどで見ているページを共有シートからそのまま保存できます。</p>
+      </details>
+      <details class="m-sec m-fold"><summary>iPhoneの共有から保存</summary><p>ショートカットを作ると、Xのアプリなどで見ているページを共有シートからそのまま保存できます。</p>
         <ol style="margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;color:var(--ink2);line-height:1.7">
           <li>ショートカットAppで新規作成し、名前を「Quick Linksに保存」にする</li>
           <li>詳細で「共有シートに表示」をオンにし、受け付ける種類を「URL」にする</li>
@@ -947,10 +910,12 @@ function renderManage() {
           <button class="btn" type="button" id="copySafariShortcut">Safari用JavaScriptをコピー</button>
           <p>Safari以外のアプリからは、上のURL共有ショートカットを使ってください。</p>
         </details>
-      </div>
-      <div class="m-sec"><h3>重複の整理・リセット</h3><p>完全に同じ内容のリンク・プロンプトをまとめます。リセットはこの端末のデータを消します。</p>
+      </details>
+      <div class="m-sec"><h3>重複の整理・リセット</h3><p>完全に同じ内容のリンクをまとめます。リセットはこの端末のデータを消します。</p>
         <div class="m-row"><button class="btn" type="button" id="dedupeBtn">完全重複を整理</button><button class="btn danger" type="button" id="resetAllBtn">この端末のデータをリセット</button></div>
       </div>`;
+    if (deckSettings) $('deckSettings').append(deckSettings);
+    $('manageBack').addEventListener('click', () => switchView('links'));
     $('exportBtn').addEventListener('click', () => { exportData(); toast('JSONを書き出しました'); });
     $('runImportBtn').addEventListener('click', () => {
       const mode = $('importModeReplace').checked ? 'replace' : 'merge';
@@ -965,7 +930,7 @@ function renderManage() {
         if (r.empty) { toast('取り込めるデータが見つかりません'); return; }
         $('importText').value = '';
         render();
-        toast(r.replaced ? `置き換えました：リンク${r.linkAdd}件 / プロンプト${r.promptAdd}件 / 思ったこと${r.thoughtAdd || 0}件` : `統合しました：リンク追加${r.linkAdd}件 / プロンプト追加${r.promptAdd}件 / 思ったこと取込${r.thoughtAdd || 0}件`);
+        toast(r.replaced ? `置き換えました：リンク${r.linkAdd}件 / 思ったこと${r.thoughtAdd || 0}件` : `統合しました：リンク追加${r.linkAdd}件 / 思ったこと取込${r.thoughtAdd || 0}件`);
       } catch (error) {
         toast('JSONの形式を確認してください');
       }
@@ -978,8 +943,8 @@ function renderManage() {
     });
     $('dedupeBtn').addEventListener('click', () => {
       const r = dedupe();
-      toast(r.removedLinks || r.removedPrompts ? '重複を整理しました' : '完全重複はありませんでした');
-      if (r.removedLinks || r.removedPrompts) render();
+      toast(r.removedLinks ? '重複を整理しました' : '完全重複はありませんでした');
+      if (r.removedLinks) render();
     });
     $('resetAllBtn').addEventListener('click', () => {
       if (!confirm('同期連携を解除し、このブラウザ内のデータを削除しますか？ 共有側のデータは残ります。')) return;
@@ -998,17 +963,16 @@ const TIDY = { kind: 'links', sort: 'few', all: false, picked: new Set(), keep: 
 const TIDY_FIRST = 8;
 const tidyMovable = n => n !== '未分類' && !n.startsWith('復元待ち'); // この2つはアプリが使う名前なので、まとめる元にしない
 // 中身を思い出せるように、いちばん新しい1件の題名を添える
-function tidyPeeks(kind) {
+function tidyPeeks() {
   const m = new Map();
   const put = (name, title, at) => { const cur = m.get(name); if (!cur || at > cur.at) m.set(name, { title, at }); };
-  if (kind === 'links') state.items.forEach(i => { if (!i.archived) put(i.projectName || '未分類', i.title, timeValue(i.addedAt)); });
-  else state.promptMemos.forEach(p => put(p.categoryName || '未分類', p.title, timeValue(p.updatedAt)));
+  state.items.forEach(i => { if (!i.archived) put(i.projectName || '未分類', i.title, timeValue(i.addedAt)); });
   return m;
 }
 function tidyData(kind = TIDY.kind) {
   const c = organizerConfig[kind];
   const names = c.names(), counts = new Map(names.map(n => [n, 0]));
-  (kind === 'links' ? state.items.filter(i => !i.archived).map(i => i.projectName) : state.promptMemos.map(p => p.categoryName))
+  state.items.filter(i => !i.archived).map(i => i.projectName)
     .forEach(n => counts.set(n || '未分類', (counts.get(n || '未分類') || 0) + 1));
   const byName = (a, b) => a.localeCompare(b, 'ja');
   const empty = names.filter(n => n !== '未分類' && !counts.get(n)).sort(byName);
@@ -1024,13 +988,11 @@ function renderTidy() {
   // ほかの端末との同期などで消えた名前は、選択からも外す
   TIDY.picked.forEach(n => { if (!rows.includes(n)) TIDY.picked.delete(n); });
   TIDY.keep.forEach(n => { if (!empty.includes(n)) TIDY.keep.delete(n); });
-  const peeks = tidyPeeks(TIDY.kind);
+  const peeks = tidyPeeks();
   const cut = !TIDY.all && rows.length > TIDY_FIRST + 2;
   const shown = cut ? rows.filter((n, i) => i < TIDY_FIRST || TIDY.picked.has(n)) : rows;
   const drop = empty.length - TIDY.keep.size;
-  const kindBtn = (k, label) => `<button type="button" id="tidyKind-${k}" data-tidy-kind="${k}" aria-pressed="${TIDY.kind === k}">${label}<span class="n">${organizerConfig[k].names().length}</span></button>`;
   el.innerHTML = `<h3>分類の整理</h3>
-    <div class="tidy-seg" role="group" aria-label="整理する分類">${kindBtn('links', 'リンクの引き出し')}${kindBtn('prompts', 'プロンプトのカテゴリ')}</div>
     ${TIDY.last ? `<div class="tidy-done"><span>${escapeHtml(TIDY.last.text)}</span><button class="btn" type="button" data-tidy-undo>元に戻す</button></div>` : ''}
     ${empty.length ? `<div class="tidy-box"><h4>空の${c.label} <span class="n">${empty.length}個</span></h4>
       <p>中身は0件です。残したいものは、押すと外れます。</p>
@@ -1039,7 +1001,7 @@ function renderTidy() {
     ${similar.length ? `<div class="tidy-box"><h4>名前がほぼ同じ</h4>${similar.map((g, i) => `<div class="tidy-pair"><span>${g.map(n => `<b>${escapeHtml(n)}</b> ${counts.get(n)}件`).join('<i>と</i>')}</span><button class="btn" type="button" data-tidy-pair="${i}">まとめる</button></div>`).join('')}</div>` : ''}
     <div class="tidy-box"><div class="tidy-head"><h4>まとめる</h4><select id="tidySort" aria-label="並び順">${[['few', '件数が少ない順'], ['many', '件数が多い順'], ['name', '名前順']].map(([v, x]) => `<option value="${v}" ${TIDY.sort === v ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       ${rows.length ? `<p>まとめたい${c.label}を選んでください。</p>
-      <div class="tidy-list">${shown.map(n => `<div class="tidy-row"><label><input type="checkbox" data-tidy-pick="${escapeHtml(n)}" ${TIDY.picked.has(n) ? 'checked' : ''}>${TIDY.kind === 'links' ? dot(n) : ''}<span class="tidy-name"><b>${escapeHtml(n)}</b><small>${escapeHtml(peeks.get(n)?.title || '')}</small></span><span class="n">${counts.get(n).toLocaleString()}件</span></label><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${TIDY.kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('')}</div>
+      <div class="tidy-list">${shown.map(n => `<div class="tidy-row"><label><input type="checkbox" data-tidy-pick="${escapeHtml(n)}" ${TIDY.picked.has(n) ? 'checked' : ''}>${dot(n)}<span class="tidy-name"><b>${escapeHtml(n)}</b><small>${escapeHtml(peeks.get(n)?.title || '')}</small></span><span class="n">${counts.get(n).toLocaleString()}件</span></label><button class="org-more" type="button" data-org-more="${escapeHtml(n)}" data-org-kind="${TIDY.kind}" aria-label="${escapeHtml(n)}の操作">${ICON.more}</button></div>`).join('')}</div>
       ${cut ? `<button class="btn" type="button" data-tidy-all>残り${rows.length - shown.length}個も表示</button>` : ''}
       <div class="tidy-bar" id="tidyBar"></div>` : `<p>まとめられる${c.label}はまだありません。</p>`}
     </div>`;
@@ -1102,7 +1064,7 @@ function openTidyMerge(picked, { kind = TIDY.kind, preferred = '' } = {}) {
     if (!to) return;
     closeSheet($('actionSheet'));
     const done = mergeCategories(kind, from, to);
-    if (done) from.filter(n => n !== to).forEach(n => followDrawer(kind, n, to));
+    if (done) from.filter(n => n !== to).forEach(n => followDrawer(n, to));
     if (done) tidyFinish(done, many ? `${done.merges.length}個を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）` : `「${from[0]}」を「${to}」にまとめました（${done.moved.toLocaleString()}件を移動）`);
   });
   update();
@@ -1129,8 +1091,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('#tidy button');
   if (!b) return;
   const d = b.dataset;
-  if (d.tidyKind) { if (d.tidyKind !== TIDY.kind) { Object.assign(TIDY, { kind: d.tidyKind, all: false }); TIDY.picked.clear(); TIDY.keep.clear(); renderTidy(); $('tidyKind-' + TIDY.kind).focus({ preventScroll: true }); } }
-  else if ('tidyEmpty' in d) { if (!TIDY.keep.delete(d.tidyEmpty)) TIDY.keep.add(d.tidyEmpty); const id = b.id; renderTidy(); $(id)?.focus({ preventScroll: true }); }
+  if ('tidyEmpty' in d) { if (!TIDY.keep.delete(d.tidyEmpty)) TIDY.keep.add(d.tidyEmpty); const id = b.id; renderTidy(); $(id)?.focus({ preventScroll: true }); }
   else if ('tidyDelete' in d) { const done = deleteEmptyCategories(TIDY.kind, tidyData().empty.filter(n => !TIDY.keep.has(n))); if (done) tidyFinish(done, `空の${organizerConfig[TIDY.kind].label}を${done.removed.length}個削除しました`); }
   else if ('tidyPair' in d) openTidyMerge(tidyData().similar[Number(d.tidyPair)] || []);
   else if ('tidyAll' in d) { TIDY.all = true; renderTidy(); }
@@ -1373,8 +1334,8 @@ function openDetail(kind, id) {
   const it = find(kind, id);
   if (!it) return;
   U.sel = { kind, id };
-  $('detailSheetTitle').textContent = kind === 'link' ? view(it).sourceLabel : 'プロンプト';
-  $('detailSheetBody').innerHTML = kind === 'link' ? linkDetail(it) : promptDetail(it);
+  $('detailSheetTitle').textContent = view(it).sourceLabel;
+  $('detailSheetBody').innerHTML = linkDetail(it);
   showSheet($('detailSheet'));
 }
 // 束のカードの「説明がありません。ページ情報を取り直す」用。空いている所だけ静かに埋める(差分は出さない)
@@ -1418,17 +1379,17 @@ function isUncategorizedCategory(name) {
   return String(name || '').trim() === '未分類';
 }
 
-/* ============ 札の選び方(引き出し・カテゴリで共通。計画書4.2) ============ */
-// 引き出し・カテゴリを札として並べ、上の欄に打つと絞り込み、なければその名前で新しく作れる(PC)。
+/* ============ 札の選び方(引き出しで共通。計画書4.2) ============ */
+// 引き出しを札として並べ、上の欄に打つと絞り込み、なければその名前で新しく作れる(PC)。
 // スマホも検索欄を表示し、札を3列で全部並べる。新しい名前は先頭の「＋」から名前のカードで書ける。
 // 札は開くたびに一度だけ並べ、打つたびには表示・非表示と「新しく作る」の札の文字だけを変える。
 // iPhoneの日本語入力は、変換中のタップで確定だけを行うことがある。そのあいだに札を作り直すと、押した札が消えるため
 const tagKey = value => candidateKey(fold(value));
 function tagChoices(kind) {
   const c = organizerConfig[kind];
-  const names = [...new Set([...c.names(), ...(kind === 'links' ? moodCounts().map(([n]) => n) : [])])].filter(n => !isCategoryBlank(n));
+  const names = [...new Set([...c.names(), ...moodCounts().map(([n]) => n)])].filter(n => !isCategoryBlank(n));
   const limit = hand() ? Infinity : 6; // スマホは最近使った順に全部を並べる
-  const recent = (kind === 'links' ? recentCats(limit) : recentPromptCats(limit)).filter(n => names.includes(n));
+  const recent = recentCats(limit).filter(n => names.includes(n));
   return { names, recent, count: c.count };
 }
 // 札の色(名前から決まる引き出しの色)。スマホの札は、この色の地で見分けられるようにする
@@ -1481,7 +1442,7 @@ function makeTagPick({ input, list, all, kind, words, keep, canPick, onPick, onT
     selected = String(sel || '').trim();
     expanded = hand(); // スマホでは検索前から全部を並べる
     const { names, recent } = tagChoices(kind);
-    const tail = kind === 'links' ? ['未分類'] : [];
+    const tail = ['未分類'];
     const pin = selected && !tail.includes(selected) ? [selected] : [];
     const near = recent.filter(n => !pin.includes(n) && !tail.includes(n));
     const rest = names.filter(n => !pin.includes(n) && !near.includes(n) && !tail.includes(n)).sort((a, b) => a.localeCompare(b, 'ja'));
@@ -2035,7 +1996,7 @@ async function saveLink(options = {}) {
   // スマホでは見ている画面を動かさない(引き出しの切り替えも、一覧へのスクロールもしない)
   if (!hand()) {
     U.view = 'links';
-    if (F.mode !== 'edit') { U.drawer = 'ALL'; U.kind = 'all'; }
+    if (F.mode !== 'edit') { U.drawer = 'ALL'; }
     listPage.reveal = item.id;
   }
   save(); keepPlace(render);
@@ -2047,75 +2008,6 @@ async function saveLink(options = {}) {
   if (F.mode === 'edit') toast('保存しました');
   else if (addX && needsLinkDescriptionRepair(item)) toast('リンクを保存しました。投稿本文を取得しています', { action: {label:'取り直す',fn:()=>detailAction('refetch','link',item.id)}, ms:6000 });
   else toast(born ? `新しい引き出し「${projectName}」に入れました` : `「${projectName}」に入れました`, { action: { label: '変える', fn: () => openRefile(item.id) }, ms: 5000 });
-}
-
-/* ============ プロンプトの保存シート ============ */
-const P = { mode: 'add', id: null, cat: '' };
-function recentPromptCats(limit = 6) {
-  const seen = [];
-  state.promptMemos.slice().sort((a, b) => timeValue(b.updatedAt) - timeValue(a.updatedAt)).forEach(p => { const n = p.categoryName || '未分類'; if (!seen.includes(n)) seen.push(n); });
-  return seen.slice(0, limit);
-}
-const promptPick = makeTagPick({ input: $('pCat'), list: $('pTags'), all: $('pCatAll'), kind: 'prompts', words: () => ({ title: '新しいカテゴリ', make: 'を作る', use: 'を選ぶ' }), onPick: name => { P.cat = name; } });
-function openPromptSheet({ mode = 'add', id = null } = {}) {
-  Object.assign(P, { mode, id });
-  const p = id ? find('prompt', id) : null;
-  $('promptSheetTitle').textContent = mode === 'edit' ? 'プロンプトを編集' : 'プロンプトを保存';
-  $('pCat').value = '';
-  P.cat = p ? p.categoryName : '';
-  promptPick.build(P.cat);
-  $('pTitle').value = p ? p.title : '';
-  $('pBody').value = p ? p.body : '';
-  $('pDelete').hidden = mode !== 'edit';
-  showSheet($('promptSheet'));
-  if (mode === 'add' || !hand()) $('pTitle').focus();
-}
-function savePrompt() {
-  const title = $('pTitle').value.trim() || '無題のプロンプト';
-  // 欄に打っただけの名前もそのまま使う。選ばなければ未分類
-  const categoryName = promptPick.pending() || P.cat || '未分類';
-  const body = $('pBody').value;
-  if (P.mode === 'edit') {
-    const p = find('prompt', P.id);
-    Object.assign(p, { title, categoryName, body, updatedAt: new Date().toISOString() });
-  } else {
-    state.promptMemos.unshift({ id: uid('prompt'), title, categoryName, body, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), copyCount: 0, lastCopiedAt: null });
-  }
-  state.promptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
-  closeSheet($('promptSheet'));
-  save(); render();
-  toast('保存しました');
-}
-function deletePromptNow(id) {
-  const p = find('prompt', id);
-  if (!p || !confirm(`プロンプト「${p.title || '無題'}」を削除しますか？`)) return;
-  window.QuickLinksSync?.recordDeletion('prompts',id);
-  state.promptMemos = state.promptMemos.filter(m => m.id !== id);
-  state.promptCategories = normalizePromptCategories(state.promptCategories, state.promptMemos);
-  closeSheet($('promptSheet'));
-  closeSheet($('detailSheet'));
-  save(); render();
-  toast('削除しました');
-}
-// コピーの次へ:4秒以内にもう一度Enterで、よく使うAIツールを開く(スマホでは案内しない)
-const NEXT = { id: null, until: 0 };
-async function copyPrompt(id, btn) {
-  const p = find('prompt', id);
-  if (!p) return;
-  const ok = await writeClip(p.body);
-  if (!ok) { toast('コピーできませんでした。本文を選んでコピーしてください'); return; }
-  p.copyCount = Number(p.copyCount || 0) + 1;
-  p.lastCopiedAt = new Date().toISOString();
-  save(); render();
-  flashCopied(btn);
-  const ai = !hand() ? bestAiLink() : null;
-  if (ai) {
-    NEXT.id = ai.id; NEXT.until = Date.now() + 4000;
-    const aiTitle = view(ai).title.slice(0, 20);
-    toast(`コピーしました：${p.title}`, { hint: `もう一度 Enter で ${aiTitle} を開きます`, action: { label: `${aiTitle}を開く`, fn: () => openLink(ai.id) }, ms: 4000 });
-  } else {
-    toast(`コピーしました：${p.title}`);
-  }
 }
 
 /* ============ 札の掛け替え(計画書4.3) ============ */
@@ -2200,9 +2092,6 @@ function openCategoryEditor(kind) {
   refreshLocalLibrary();
   const config=organizerConfig[kind], dialog=$('categoryEditor'), list=$('ceList');
   const h=escapeHtml, message=$('ceError'), order=$('ceOrder'), query=$('ceQuery');
-  const namesKey=kind==='links'?'projects':'promptCategories';
-  const itemsKey=kind==='links'?'items':'promptMemos';
-  const field=kind==='links'?'projectName':'categoryName';
   const initialNames=config.names(), initialInfo={...state.readings};
   const rows=initialNames.map(name=>{
     const el=document.createElement('section'), count=config.count(name);
@@ -2302,19 +2191,17 @@ function openCategoryEditor(kind) {
         }
       }
       if(renames.size){
-        state[namesKey]=state[namesKey].map(rename);
-        state[itemsKey]=state[itemsKey].map(item=>renames.has(item[field]||'未分類')?{...item,[field]:rename(item[field]||'未分類')}:item);
-        if(kind==='links'){
-          state.currentProject=rename(state.currentProject);
-          state.projectColors=Object.fromEntries(Object.entries(state.projectColors).map(([n,color])=>[rename(n),color]));
-        } else state.currentPromptCategory=rename(state.currentPromptCategory);
+        state.projects=state.projects.map(rename);
+        state.items=state.items.map(item=>renames.has(item.projectName||'未分類')?{...item,projectName:rename(item.projectName||'未分類')}:item);
+        state.currentProject=rename(state.currentProject);
+        state.projectColors=Object.fromEntries(Object.entries(state.projectColors).map(([n,color])=>[rename(n),color]));
       }
       save();
     } catch(err){
       Object.assign(state,before);
       return warn('保存できませんでした。入力内容を残しています。再度保存してください。');
     }
-    if(kind==='links'){U.drawer=rename(U.drawer);U.born=rename(U.born);}
+    U.drawer=rename(U.drawer);U.born=rename(U.born);
     notifyContentChanged('category-batch');
     closeSheet(dialog);
     refreshOrganizer(kind);
@@ -2346,7 +2233,7 @@ function openCategoryEditor(kind) {
 }
 
 function openOrganizerActions(kind, name) {
-  const label = kind === 'links' ? '引き出し' : 'カテゴリ';
+  const label = organizerConfig[kind].label;
   const count = organizerConfig[kind].count(name);
   const canMerge = organizerConfig[kind].names().some(n => n !== name);
   $('actionTitle').textContent = name;
@@ -2401,14 +2288,14 @@ function openOrganizerActions(kind, name) {
     state.readings=next;
     // 名前の変更は、いま入れた読みと別名も新しい名前へ移し、まとめて1回で保存する
     try { if(renamed)performRename(kind,name,typed); else save(); } catch {state.readings=before;return;}
-    if(renamed)followDrawer(kind,name,typed);
+    if(renamed)followDrawer(name,typed);
     else notifyContentChanged('category-reading');
     closeSheet($('actionSheet'));
     refreshOrganizer(kind);
     toast(renamed?`「${name}」を「${typed}」へ変更しました`:'読み仮名と別名を保存しました');
   };
   $('actionMenu').querySelector('[data-org-action="merge"]').onclick = () => { closeSheet($('actionSheet')); openMergeDialog(kind, name, ''); };
-  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); followDrawer(kind, name, ''); closeSheet($('actionSheet')); refreshOrganizer(kind); toast(`「${name}」を削除しました`); });
+  $('actionMenu').querySelector('[data-org-action="delete"]')?.addEventListener('click', () => { deleteEmptyCategory(kind, name); followDrawer(name, ''); closeSheet($('actionSheet')); refreshOrganizer(kind); toast(`「${name}」を削除しました`); });
   $('actionMenu').querySelector('[data-org-action="cancel"]').onclick = () => closeSheet($('actionSheet'));
 }
 function bindOrganizerDrag(root, kind) {
@@ -2468,9 +2355,8 @@ function renderMobileResults() {
     $('mResults').innerHTML = findDuplicate(intentUrl) ? urlIntentHtml(intentUrl, { compact: true }) : handIntentHtml(intentUrl);
     return;
   }
-  const links = searchLinks(q), prompts = searchPrompts(q);
-  $('mResults').innerHTML = bulkSearchButton(links, true) + ((links.length ? `<div class="group-head">リンク <span class="n">${links.length}件</span></div><div class="grid">${links.slice(0, 20).map(l => itemHtml(l, q)).join('')}</div>` : '') +
-    (prompts.length ? `<div class="group-head">プロンプト <span class="n">${prompts.length}件</span></div>${prompts.slice(0, 20).map(p => rowHtml(p, q)).join('')}` : '') ||
+  const links = searchLinks(q);
+  $('mResults').innerHTML = bulkSearchButton(links, true) + ((links.length ? `<div class="group-head">リンク <span class="n">${links.length}件</span></div><div class="grid">${links.slice(0, 20).map(l => itemHtml(l, q)).join('')}</div>` : '') ||
     `<div class="empty"><b>見つかりませんでした</b>ひらがなでも探せます。</div>`);
   window.QLThoughts?.renderMobileSearch?.(q);
 }
@@ -2496,7 +2382,6 @@ render = function () {
   renderLib();
   window.QLThoughts?.renderLibrary?.({ U, state, itemHtml, highlight });
   listPage.reveal = '';
-  renderPrompts();
   $('manage').hidden = U.view !== 'manage' || !!U.query.trim();
   if (!$('manage').hidden) renderManage();
   $('searchClear').hidden = !U.query;
@@ -2550,7 +2435,6 @@ document.addEventListener('click', e => {
   const orgMore = t.closest('[data-org-more]');
   if (orgMore) { openOrganizerActions(orgMore.dataset.orgKind || 'links', orgMore.dataset.orgMore); return; }
   if (t.closest('[data-org-open]')) { closeSheet($('drawerSheet')); $('catSheetTitle').textContent = '引き出しを整理'; $('catMenu').innerHTML = orgHtml('links'); bindOrganizerDrag($('catMenu'), 'links'); showSheet($('catSheet')); return; }
-  if (t.closest('#promptOrganizeButton')) { $('catSheetTitle').textContent = 'カテゴリを整理'; $('catMenu').innerHTML = orgHtml('prompts'); bindOrganizerDrag($('catMenu'), 'prompts'); showSheet($('catSheet')); return; }
 
   const rail = t.closest('[data-rail]');
   if (rail) {
@@ -2560,7 +2444,6 @@ document.addEventListener('click', e => {
     if (k === 'all') Object.assign(U, { view: 'links', drawer: 'ALL' });
     else if (k === 'unopened') Object.assign(U, { view: 'links', drawer: 'UNOPENED' });
     else if (k === 'fav') Object.assign(U, { view: 'links', drawer: 'FAV' });
-    else if (k === 'prompts') U.view = 'prompts';
     else if (k === 'manage') U.view = 'manage';
     else Object.assign(U, { view: 'links', drawer: k.slice(4) });
     render();
@@ -2569,17 +2452,12 @@ document.addEventListener('click', e => {
     return;
   }
 
-  const seg = t.closest('[data-seg]');
-  if (seg) { switchView(seg.dataset.seg === 'prompts' ? 'prompts' : 'links'); return; }
-
   const chip = t.closest('[data-strip]');
   if (chip) { if (chip.dataset.strip !== U.drawer) showDrawer(chip.dataset.strip); return; }
   if (t.closest('#drawerOpen, [data-strip-all]')) { openDrawerSheet(); return; }
   if (t.closest('#drawerClear')) { showDrawer('ALL'); $('drawerOpen').focus({ preventScroll: true }); return; }
   const tile = t.closest('#drawerSheet [data-drawer]');
   if (tile) { showDrawer(tile.dataset.drawer); return; }
-  const kindBtn = t.closest('.kinds [data-kind]');
-  if (kindBtn) { U.kind = kindBtn.dataset.kind; render(); return; }
 
   const rf = t.closest('[data-refile]');
   if (rf) { openRefile(rf.dataset.refile); return; }
@@ -2606,21 +2484,6 @@ document.addEventListener('click', e => {
     if (t.closest('.item-main')) { if (item.closest('#mResults')) closeSheet($('searchSheet')); openLink(id); return; }
   }
 
-  const row = t.closest('.row[data-kind="prompt"]');
-  if (row) {
-    const id = row.dataset.id;
-    if (t.closest('.row-copy')) { copyPrompt(id, t.closest('.row-copy')); return; }
-    if (t.closest('.row-main')) {
-      if (row.closest('#mResults')) closeSheet($('searchSheet'));
-      U.sel = { kind: 'prompt', id };
-      if (hand() || U.query.trim()) openDetail('prompt', id); else renderPrompts();
-      return;
-    }
-  }
-  const cp = t.closest('[data-copy]'); if (cp) { copyPrompt(cp.dataset.copy, cp); return; }
-  const pc = t.closest('[data-pcopy]'); if (pc) { copyPrompt(pc.dataset.pcopy, pc); return; }
-  const pe = t.closest('[data-pedit]'); if (pe) { closeSheet($('detailSheet')); openPromptSheet({ mode: 'edit', id: pe.dataset.pedit }); return; }
-
   const openA = t.closest('#detailSheet [data-open]');
   if (openA && U.sel) { closeSheet($('detailSheet')); openLink(U.sel.id); return; }
   const actBtn = t.closest('[data-act]');
@@ -2637,8 +2500,6 @@ document.addEventListener('click', e => {
   if (t.closest('#careRun')) { startCareRun(); return; }
   if (t.closest('#careUndo')) { undoCare(); return; }
 
-  if (t.closest('#pDelete')) { if (P.id) deletePromptNow(P.id); return; }
-  if (t.closest('#promptAddButton')) { openPromptSheet({ mode: 'add' }); return; }
 });
 
 document.addEventListener('auxclick', e => {
@@ -2734,25 +2595,23 @@ $('searchInput').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); if (U.query) { U.query = ''; e.target.value = ''; U.active = -1; render(); } else e.target.blur(); return; }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    const { combined } = searchResultList();
-    if (!combined.length) return;
-    U.active = Math.max(0, Math.min(combined.length - 1, U.active + (e.key === 'ArrowDown' ? 1 : -1)));
-    const r = combined[U.active];
-    listPage.reveal = r.kind === 'link' ? r.item.id : '';
+    const links = searchResultList();
+    if (!links.length) return;
+    U.active = Math.max(0, Math.min(links.length - 1, U.active + (e.key === 'ArrowDown' ? 1 : -1)));
+    const { id } = links[U.active];
+    listPage.reveal = id;
     renderLib();
     listPage.reveal = '';
-    $(`${r.kind === 'link' ? 'item' : 'row'}-${r.item.id}`)?.scrollIntoView({ block: 'nearest' });
+    $('item-' + id)?.scrollIntoView({ block: 'nearest' });
     return;
   }
   if (e.key === 'Enter') {
     e.preventDefault();
     const intent = universalUrlIntent(e.target.value);
     if (intent) { openUniversalUrl(intent.url, { name: intent.name }); return; }
-    const { combined } = searchResultList();
-    const r = combined[Math.max(0, U.active)];
-    if (!r) return;
-    if (r.kind === 'link') { if (e.shiftKey) writeClip(r.item.url).then(ok => toast(ok ? 'URLをコピーしました' : 'コピーできませんでした')); else openLink(r.item.id); }
-    else copyPrompt(r.item.id);
+    const item = searchResultList()[Math.max(0, U.active)];
+    if (!item) return;
+    if (e.shiftKey) writeClip(item.url).then(ok => toast(ok ? 'URLをコピーしました' : 'コピーできませんでした')); else openLink(item.id);
   }
 });
 $('searchClear').addEventListener('click', () => { U.query = ''; $('searchInput').value = ''; U.active = -1; render(); $('searchInput').focus(); });
@@ -2821,9 +2680,6 @@ $('linkForm').addEventListener('submit', e => e.preventDefault());
 // closeイベントは非同期に届く。開き直した後に前の回のcloseが届いても、新しい回の取得は止めない
 $('linkSheet').addEventListener('close', () => { if (!$('linkSheet').open) abortFetchController(); });
 
-$('pSave').addEventListener('click', savePrompt);
-$('promptForm').addEventListener('submit', e => e.preventDefault());
-
 $$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && d.id!=='categoryEditor') closeSheet(d); }));
 
 /* ============ キー操作(PC。計画書4.9) ============ */
@@ -2833,7 +2689,6 @@ document.addEventListener('keydown', e => {
   if (hand()) return; // スマホでは効かせない
   const k = e.key;
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k' || k === '/') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); return; }
-  if (k === 'Enter' && NEXT.id && Date.now() < NEXT.until && !e.target.closest('a, button')) { e.preventDefault(); const id = NEXT.id; NEXT.id = null; $('toast').hidden = true; openLink(id); return; }
   if (U.view === 'links' && !U.query.trim() && (k === 'ArrowRight' || k === 'ArrowLeft')) {
     e.preventDefault();
     const mk = deck(U.drawer, U.kind);
@@ -2848,12 +2703,6 @@ document.addEventListener('keydown', e => {
     if (id) openLink(id);
     return;
   }
-  if (U.view === 'prompts' && k === 'Enter' && e.target.closest('.row-main')) {
-    e.preventDefault();
-    const row = e.target.closest('.row');
-    copyPrompt(row.dataset.id, row.querySelector('.row-copy'));
-    return;
-  }
   // 文字キー(入力欄の外)で検索に入る。preventDefaultはしない(この文字を検索欄へ入れるため)
   if (!e.ctrlKey && !e.metaKey && !e.altKey && (k.length === 1 || k === 'Process')) $('searchInput').focus();
 });
@@ -2864,7 +2713,6 @@ document.addEventListener('paste', e => {
   const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
   const url = extractFirstUrl(text);
   if (url) { e.preventDefault(); openLinkSheet({ url }); }
-  else if (text.trim().length >= 20) { e.preventDefault(); openPromptSheet({ mode: 'add' }); $('pBody').value = text.trim(); }
 });
 let dragDepth = 0;
 const dragOk = e => [...(e.dataTransfer?.types || [])].some(x => x === 'text/uri-list' || x === 'text/plain');

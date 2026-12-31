@@ -5,28 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- iPhone・iPadのSafariだけ、入力欄に触れたときの自動拡大を止める。ピンチでの拡大はiOSが残す(Androidには入れない) -->
 <script>if (/iP(hone|od|ad)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';</script>
+<meta name="theme-color" media="(max-width:899px)" content="#e3eaed">
 <meta name="theme-color" content="#1f4152">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="apple-touch-icon" sizes="180x180" href="/quicklinks/apple-touch-icon.png?v=20260814">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Quick Links</title>
-<link rel="stylesheet" href="./app.css?v=20261231-hold2">
-<link rel="stylesheet" href="./thoughts.css?v=20261230-lively-1">
+<link rel="stylesheet" href="./app.css?v=20261231-slim1">
+<link rel="stylesheet" href="./thoughts.css?v=20261231-slim1">
 <link rel="stylesheet" href="./phrases.css?v=20261231-flip1">
-<link rel="stylesheet" href="./timeline.css?v=20261231-organize-1">
+<link rel="stylesheet" href="./timeline.css?v=20261231-slim1">
 </head>
 <body>
 <div id="app">
   <header class="topbar">
     <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.4 13.6a4 4 0 0 0 5.7.1l2-2a4 4 0 1 0-5.7-5.7l-1.2 1.2M13.6 10.4a4 4 0 0 0-5.7-.1l-2 2a4 4 0 1 0 5.7 5.7l1.2-1.2"/></svg><span>Quick Links</span></div>
-    <div class="seg" id="seg" role="group" aria-label="種類">
-      <button type="button" data-seg="links" aria-pressed="true">リンク<span class="n" id="segLinks"></span></button>
-      <button type="button" data-seg="prompts" aria-pressed="false">プロンプト<span class="n" id="segPrompts"></span></button>
-    </div>
     <div class="search" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-      <input id="searchInput" type="search" placeholder="探す / URLを貼って保存" autocomplete="off" spellcheck="false" aria-label="リンクとプロンプトを探す。URLは保存できます" aria-controls="lib" aria-autocomplete="list">
+      <input id="searchInput" type="search" placeholder="探す / URLを貼って保存" autocomplete="off" spellcheck="false" aria-label="リンクを探す。URLは保存できます" aria-controls="lib" aria-autocomplete="list">
       <span class="search-keys" id="searchKeys"><span class="kbd">/</span><span class="kbd">Ctrl K</span></span>
       <button class="search-clear" id="searchClear" type="button" aria-label="検索を消す" hidden><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button>
     </div>
@@ -49,11 +46,6 @@
         <div class="deck-head">
           <h2 id="deckTitle">めくる</h2>
           <span class="deck-count" id="deckCount" aria-live="polite"></span>
-          <div class="kinds" role="group" aria-label="見る長さ">
-            <button type="button" data-kind="all" aria-pressed="true">ぜんぶ</button>
-            <button type="button" data-kind="quick" aria-pressed="false">さっと</button>
-            <button type="button" data-kind="deep" aria-pressed="false">じっくり</button>
-          </div>
           <div class="deck-nav"><button class="btn" type="button" id="deckPrev" aria-label="1枚戻す">← 戻す</button><button class="btn" type="button" id="deckNext" aria-label="次の1枚">次へ →</button></div>
         </div>
         <div class="track" id="deckTrack" tabindex="-1" aria-label="めくる束"></div>
@@ -63,14 +55,6 @@
         <select id="sortSelect" aria-label="並び順"></select>
       </div>
       <section id="lib" class="lib" aria-label="保存したリンク"></section>
-      <section id="pview" class="pview" hidden>
-        <div class="pview-list">
-          <div class="reuse" id="reuse"></div>
-          <div style="display:flex;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line)"><button class="btn quiet" type="button" id="promptAddButton" style="padding:0">＋ プロンプトを保存</button><button class="btn quiet" type="button" id="promptOrganizeButton" style="padding:0;margin-left:auto">カテゴリを整理</button></div>
-          <div id="promptList" role="list"></div>
-        </div>
-        <aside id="promptPane" aria-label="プロンプトの本文" aria-live="polite"></aside>
-      </section>
       <section id="manage" hidden></section>
     </main>
   </div>
@@ -169,20 +153,6 @@
   <div class="sheet-foot"><button class="btn" type="button" data-close>やめる</button><button class="btn primary" id="jsonLinkCommit" type="button" disabled>登録</button></div>
 </dialog>
 
-<dialog id="promptSheet" class="bottom" aria-labelledby="promptSheetTitle">
-  <div class="sheet-head"><h2 id="promptSheetTitle" tabindex="-1" autofocus>プロンプトを保存</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
-  <form class="sheet-body" id="promptForm" novalidate>
-    <div class="field tagpick" id="pCatField">
-      <div class="tagpick-head"><label class="lab" for="pCat">カテゴリ <span class="aside">選ばなければ未分類</span></label><button class="tagpick-all" type="button" id="pCatAll" aria-expanded="false" aria-controls="pTags" hidden>すべて</button></div>
-      <input id="pCat" class="inp tagpick-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="pTags" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="名前・よみ・別名で探す・新しく作る">
-      <div class="tags" id="pTags" role="listbox" aria-label="カテゴリ"></div>
-    </div>
-    <div class="field"><label class="lab" for="pTitle">タイトル</label><input id="pTitle" class="inp" autocomplete="off"></div>
-    <div class="field"><label class="lab" for="pBody">本文</label><textarea id="pBody" class="inp" style="min-height:160px"></textarea></div>
-  </form>
-  <div class="sheet-foot"><button class="btn" type="button" data-close>やめる</button><button class="btn danger" type="button" id="pDelete" hidden>削除</button><button class="btn primary" type="button" id="pSave">保存</button></div>
-</dialog>
-
 <dialog id="refileSheet" class="bottom" aria-labelledby="refileTitle">
   <div class="sheet-head"><h2 id="refileTitle" tabindex="-1" autofocus>引き出しを掛け替える</h2><button class="x" type="button" data-close aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg></button></div>
   <div class="sheet-body">
@@ -217,7 +187,7 @@
 </dialog>
 
 <dialog id="searchSheet" class="full search-sheet" aria-label="探す">
-  <div class="sheet-head"><input id="mSearchInput" type="search" placeholder="探す / URLを貼って保存" autocomplete="off" aria-label="リンクとプロンプトを探す。URLは保存できます"><button class="x" type="button" data-close>閉じる</button></div>
+  <div class="sheet-head"><input id="mSearchInput" type="search" placeholder="探す / URLを貼って保存" autocomplete="off" aria-label="リンクを探す。URLは保存できます"><button class="x" type="button" data-close>閉じる</button></div>
   <div id="mResults" class="list1"></div>
 </dialog>
 
@@ -257,14 +227,14 @@
 <!-- 一覧を読み終えてから、library-store.js が下を順に動かす -->
 <script type="text/plain" data-boot src="./kana.js?v=20261231-kana1"></script>
 <script type="text/plain" data-boot src="./phrases.js?v=20261231-flip1"></script>
-<script type="text/plain" data-boot src="./core.js?v=20261231-phrases1"></script>
-<script type="text/plain" data-boot src="./save-guard.js?v=20261231-phrases1"></script>
-<script type="text/plain" data-boot src="./ui.js?v=20261231-hold3"></script>
-<script type="text/plain" data-boot src="./backup-store.js?v=20261227-library-1"></script>
-<script type="text/plain" data-boot src="./sync.js?v=20261231-steady-3"></script>
-<script type="text/plain" data-boot src="./thoughts.js?v=20261231-steady-3"></script>
+<script type="text/plain" data-boot src="./core.js?v=20261231-slim1"></script>
+<script type="text/plain" data-boot src="./save-guard.js?v=20261231-slim1"></script>
+<script type="text/plain" data-boot src="./ui.js?v=20261231-slim1"></script>
+<script type="text/plain" data-boot src="./backup-store.js?v=20261231-slim1"></script>
+<script type="text/plain" data-boot src="./sync.js?v=20261231-slim1"></script>
+<script type="text/plain" data-boot src="./thoughts.js?v=20261231-slim1"></script>
 <script type="text/plain" data-boot src="./json-import.js?v=20261231-phrases2"></script>
 <script type="text/plain" data-boot src="./phrase-import.js?v=2"></script>
-<script src="./library-store.js?v=20261227-library-1"></script>
+<script src="./library-store.js?v=20261231-slim1"></script>
 </body>
 </html>

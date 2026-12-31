@@ -95,17 +95,10 @@ mark{background:#ffe27a;color:inherit;border-radius:2px;padding:0 1px}
 
 /* ---------- めくる束 ---------- */
 #center{background:var(--paper)}
-.seg{display:none;flex:1 1 auto;min-width:0;padding:3px;gap:3px;border-radius:6px;background:var(--well)}
-.seg button{flex:1;min-width:0;height:38px;border:0;border-radius:8px;background:transparent;font-size:14px;font-weight:600;color:var(--ink2);white-space:nowrap}
-.seg button[aria-pressed="true"]{background:var(--sheet);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.seg .n{color:var(--muted);font-weight:500;font-size:12px;margin-left:2px}
 .deck{padding:12px 0 6px;border-bottom:1px solid var(--line)}
 .deck-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:0 16px 8px;min-height:32px}
 .deck-head h2{margin:0;font-size:13px;font-weight:700;letter-spacing:.06em;white-space:nowrap}
 .deck-count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.kinds{display:flex;gap:4px}
-.kinds button{height:28px;padding:0 10px;border:1px solid var(--line2);border-radius:999px;background:var(--sheet);font-size:12px;color:var(--ink2);white-space:nowrap}
-.kinds button[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:#fff}
 .deck-nav{margin-left:auto;display:flex;gap:6px}
 .deck-nav .btn{height:30px}
 .track{position:relative;display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:16px;padding:2px 16px 12px;scrollbar-width:thin;overscroll-behavior-x:contain}
@@ -174,22 +167,6 @@ mark{background:#ffe27a;color:inherit;border-radius:2px;padding:0 1px}
 .empty{padding:40px 16px;text-align:center;color:var(--muted)}
 .empty b{display:block;color:var(--ink2);font-size:15px;margin-bottom:4px}
 
-/* ---------- プロンプト ---------- */
-.pview{display:grid;grid-template-columns:minmax(0,1fr) 420px;min-height:100%}
-.pview-list{min-width:0;border-right:1px solid var(--line)}
-.reuse{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line)}
-.reuse .lab{font-size:12px;font-weight:700;color:var(--muted);align-self:center;margin-right:2px}
-.reuse button{height:30px;max-width:220px;padding:0 10px;border:1px solid var(--line2);border-radius:999px;background:var(--sheet);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reuse button.dormant{border-style:dashed}
-.row{position:relative;display:flex;align-items:center;height:44px;border-bottom:1px solid var(--line)}
-.row:hover{background:var(--sheet)}
-.row.is-active{background:var(--tint);box-shadow:inset 2px 0 0 var(--accent)}
-.row-main{flex:1 1 auto;min-width:0;height:100%;display:flex;align-items:center;gap:10px;padding:0 6px 0 16px;border:0;background:transparent;color:inherit;text-align:left;outline-offset:-2px}
-.row .title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
-.row .meta{flex:0 0 auto;display:flex;gap:12px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.row-copy{flex:0 0 auto;height:30px;margin-right:10px;padding:0 10px;border:1px solid var(--line2);border-radius:6px;background:var(--sheet);color:var(--ink2);font-size:12px;font-weight:600}
-.row-copy.done{color:var(--ok);border-color:var(--ok)}
-#promptPane{min-width:0;background:var(--sheet)}
 .d{padding:20px 24px 40px;display:grid;gap:16px}
 .d-top{display:grid;gap:8px}
 .d-cat{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
@@ -201,23 +178,20 @@ mark{background:#ffe27a;color:inherit;border-radius:2px;padding:0 1px}
 .d-sec h3{margin:0;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
 .d-note{margin:0;white-space:pre-wrap;font-size:14px;line-height:1.8;color:var(--ink);word-break:break-word}
 .d-note.none{color:var(--muted);font-size:13px}
-.d-body{margin:0;white-space:pre-wrap;font:14px/1.85 var(--font);color:var(--ink);word-break:break-word}
-.hints{display:grid;gap:10px;padding:24px}
-.hints h2{margin:0 0 4px;font-size:14px}
-.hint-row{display:grid;grid-template-columns:104px 1fr;gap:10px;align-items:baseline;font-size:13px;color:var(--ink2)}
 
 /* ---------- 管理 ---------- */
 #manage{padding:8px 24px 48px;max-width:760px}
 #manage h2{margin:18px 0 4px;font-size:18px}
+#manageBack{display:none}
+.m-fold>summary{font-size:15px;font-weight:700;cursor:pointer}
+.m-fold[open]>summary{margin-bottom:10px}
+.m-fold>*+*:not(summary){margin-top:10px}
 .m-sec{padding:18px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}
 .m-sec h3{margin:0;font-size:15px}
 .m-sec p{margin:0;font-size:13px;color:var(--ink2);line-height:1.7}
 .m-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* 分類の整理 */
 #tidy{scroll-margin-top:8px}
-.tidy-seg{display:flex;gap:3px;padding:3px;border-radius:6px;background:var(--well)}
-.tidy-seg button{flex:1;min-width:0;min-height:38px;padding:0 6px;border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:600;color:var(--ink2)}
-.tidy-seg button[aria-pressed="true"]{background:var(--sheet);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 #tidy .n{margin-left:4px;color:var(--muted);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tidy-box{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
 .tidy-box h4{margin:0;font-size:14px}
@@ -434,33 +408,33 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 
 /* ---------- 幅ごとの切り替え ---------- */
 @media (max-width:1199px){
-  .pview{grid-template-columns:minmax(0,1fr) 360px}
 }
 @media (max-width:899px){
   html,body{height:100%;overflow:hidden;overscroll-behavior:none}
   /* 一覧の高さはブラウザに追従させる。キーボード用の計測値が古いままでも下部バーを浮かせない。
      --shell-h は入力中のダイアログだけで使用する。 */
-  #app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;height:100dvh;min-height:0}
-  .topbar{position:relative;height:56px;padding:0 6px 0 12px;gap:6px}
+  #app{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;height:100%;height:100dvh;min-height:0}
+  /* 上の帯はなくし、同期と管理だけを「絞る」の行の右端に重ねる */
+  .topbar{position:absolute;top:0;right:0;height:61px;padding:0 6px 0 4px;gap:0;background:var(--paper);border-bottom:1px solid var(--line2);color:var(--ink)}
+  .top-actions{gap:0}
   .brand{display:none}
-  .brand svg{display:none}
   .search,#addButton{display:none}
   .icon-btn{display:grid}
-  #syncButton{width:44px;height:44px;padding:0;border:0;background:transparent;justify-content:center}
+  #syncButton{width:36px;height:44px;padding:0;border:0;background:transparent;justify-content:center}
   #syncButton #syncLabel{display:none}
   .desk{display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
   #rail{display:none}
   #center{overflow-x:hidden;overflow-y:auto;min-height:0;padding-bottom:16px;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
-  .seg{display:flex}
   /* 引き出しを横に並べ、1回押せば絞れる。左の「絞る」は全部を並べたシート。スクロールしても上に残る */
-  .drawer-bar:not([hidden]){position:sticky;top:0;z-index:4;display:flex;gap:8px;padding:8px 16px;background:var(--paper);border-bottom:1px solid var(--line2)}
+  .drawer-bar:not([hidden]){position:sticky;top:0;z-index:4;display:flex;gap:8px;padding:8px 90px 8px 16px;background:var(--paper);border-bottom:1px solid var(--line2)}
   .drawer-open{position:relative;flex:none;height:44px;display:flex;align-items:center;gap:6px;padding:0 12px 0 10px;border:0;border-radius:8px;background:var(--cab);color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
   .drawer-open svg{flex:none;width:20px;height:20px;color:var(--key);stroke-width:2.2}
-  .drawer-now{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .drawer-strip{position:relative;isolation:isolate;flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;margin-right:-16px;padding-right:16px}
+  /* 絞っているあいだは「やめる」の×が増えるぶん、文字を畳んで札の幅を保つ */
+  .drawer-bar.is-on .drawer-open{width:44px;padding:0;justify-content:center}
+  .drawer-bar.is-on .drawer-open>span:first-of-type,.drawer-now{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .drawer-strip{position:relative;isolation:isolate;flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
   .drawer-strip::-webkit-scrollbar{display:none}
-  .drawer-bar.is-on .drawer-strip{margin-right:0;padding-right:0}
-  .strip-chip{flex:none;max-width:220px;height:44px;display:flex;align-items:center;gap:6px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap}
+  .strip-chip{flex:none;max-width:min(220px,100%);height:44px;display:flex;align-items:center;gap:6px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap}
   .strip-chip .nm{overflow:hidden;text-overflow:ellipsis}
   .strip-chip .n{font-family:var(--plate);font-size:13px;color:var(--muted)}
   .strip-chip svg{flex:none;width:16px;height:16px}
@@ -475,16 +449,10 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   .card-end{flex:0 0 calc(100% - 40px);height:auto;min-height:280px}
   .card-desc.clamp4{-webkit-line-clamp:5}
   .card-actions .btn{height:40px}
-  .kinds button{height:36px;padding:0 12px}
   .lib-head{display:none}
   .grid{grid-template-columns:1fr}
   .item-desc.clamp3{-webkit-line-clamp:2}
   .item-more{width:44px;height:40px}
-  .pview{display:block}
-  #promptPane{display:none}
-  .row{height:56px}
-  .row .meta{display:none}
-  .row-copy{height:36px;margin-right:12px}
   #bottomBar{display:flex}
   dialog.bottom,dialog.side{width:100%;height:auto;margin:auto 0 0;border-radius:16px 16px 0 0;max-height:calc(var(--shell-h,100dvh) - 8px)}
   dialog.bottom:has(.tidy-sheet){height:fit-content} /* 中身の高さで下に出し、ボタンを親指の近くに置く */
@@ -620,7 +588,13 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
   /* キーボード表示中は、短いシートでも中で少しスクロールできるようにする。中に余地がないと、iOSは文書ごと動かしてシートがずれる */
   html.keyboard-open dialog[open]:not(#linkSheet):not(#jsonLinkSheet) .sheet-body::after{content:"";display:block;height:40vh}
   #toast{bottom:calc(var(--bar-h,57px) + 12px)}
-  #manage{padding:8px 16px 40px}
+  #manage{padding:0 16px 40px}
+  .m-top{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;height:61px;margin:0 -16px;padding:0 90px 0 16px;background:var(--paper);border-bottom:1px solid var(--line2)}
+  #manage .m-top h2{margin:0}
+  #manageBack{display:inline-flex;height:44px;white-space:nowrap}
+  .m-fold>summary{min-height:44px;align-content:center}
+  #tidy{scroll-margin-top:69px}
+  #manageSync{scroll-margin-top:69px}
   /* 手元の一行にURLを貼ったとき:小さなカードと、入力欄にくっついた引き出しの列 */
   .hand-intent{margin:0 -16px -8px}
   .hand-card{margin:0 16px 10px;padding:12px 14px;border:1px solid var(--line2);border-radius:8px;background:var(--sheet);display:grid;gap:3px;box-shadow:0 6px 20px rgba(0,0,0,.06)}

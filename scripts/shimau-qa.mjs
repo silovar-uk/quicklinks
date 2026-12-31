@@ -264,15 +264,6 @@ const checks = [
     await page.waitForFunction(() => !document.querySelector('#linkSheet').open, null, { timeout: 3000 });
     assert.equal((await stored(page)).items.find(x => x.id === id).projectName, '編集で作った'); await context.close();
   }),
-  check('P2', 'スマホのプロンプト:カテゴリも同じ札と名前のカードで作れる', async b => {
-    const { page, context } = await open(b, SE, mobile);
-    await page.locator('#seg [data-seg="prompts"]').click(); await page.locator('#promptAddButton').click(); await page.locator('#promptSheet[open]').waitFor();
-    assert.equal(await page.locator('#pTags [data-add]').innerText(), '＋ 新しいカテゴリ');
-    await page.locator('#pTags [data-add]').click(); await page.locator('#nName').fill('しらべもの'); await page.locator('#nName').press('Enter');
-    await page.locator('#pTitle').fill('QAのプロンプト'); await page.locator('#pBody').fill('本文');
-    await page.locator('#pSave').click();
-    assert.equal((await stored(page)).promptMemos.find(x => x.title === 'QAのプロンプト')?.categoryName, 'しらべもの'); await context.close();
-  }),
   check('P2', 'スマホの掛け替え:「＋」から新しい引き出しを作ると、すぐ掛け替わる。元に戻すと空の引き出しも片づく', async b => {
     const { page, context } = await open(b, SE, mobile);
     const card = page.locator('#deckTrack .card.is-current');

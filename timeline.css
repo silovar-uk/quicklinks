@@ -2,19 +2,22 @@
    黄色は「押す所」と「いま居る所」だけに使う。app.css・thoughts.css のあとに読み込む */
 
 /* ---------- 棚の本体:上の帯と左の引き出し ---------- */
-.topbar{background:var(--cab);border-bottom:0;color:var(--cabink)}
+/* 紺の帯はPCだけ */
+@media (min-width:900px){
+  .topbar{background:var(--cab);border-bottom:0;color:var(--cabink)}
+  .topbar .pill{background:transparent;border-color:rgba(255,255,255,.28);color:var(--cabink)}
+  .topbar .pill:hover{border-color:rgba(255,255,255,.6)}
+  .topbar .icon-btn{color:var(--cabink)}
+  .sync-dot{background:#5fd3a0}
+  .pill[data-state="syncing"] .sync-dot{background:var(--key)}
+  .pill[data-state="error"] .sync-dot{background:#ff8a80}
+}
 .brand{font-family:var(--plate);font-size:18px;letter-spacing:0}
 .brand svg{color:var(--key)}
-.topbar .pill{background:transparent;border-color:rgba(255,255,255,.28);color:var(--cabink)}
-.topbar .pill:hover{border-color:rgba(255,255,255,.6)}
-.topbar .icon-btn{color:var(--cabink)}
 .topbar .search{border-color:transparent;border-radius:6px;color:var(--ink)}
 .topbar .search:focus-within{box-shadow:0 0 0 3px var(--key)}
 .topbar :focus-visible,#rail :focus-visible{outline-color:var(--key)}
 #searchInput:focus-visible{outline:0}
-.sync-dot{background:#5fd3a0}
-.pill[data-state="syncing"] .sync-dot{background:var(--key)}
-.pill[data-state="error"] .sync-dot{background:#ff8a80}
 
 #rail{border-right:0;padding-inline:0}
 .rail-label{padding-inline:18px;letter-spacing:0;color:var(--cabmuted)}
@@ -37,9 +40,6 @@
 /* ---------- めくる束:引き出しに立てたカード ---------- */
 .deck-head h2,.lib-head h2{font-size:16px;letter-spacing:0}
 .deck-count,.lib-head .n,.month .n,.drawer-open .n{font-family:var(--plate);font-size:13px}
-.kinds button{border-radius:6px;border-color:transparent;background:transparent;font-weight:600}
-.kinds button:hover{background:var(--well)}
-.kinds button[aria-pressed="true"]{background:var(--cab);border-color:var(--cab);color:#fff}
 .card{border-radius:6px;border-color:var(--line2)}
 .card.is-current{border-color:var(--cab);box-shadow:0 2px 0 var(--cab)}
 /* 押す色は、いまのカードだけ */
@@ -47,7 +47,6 @@
 .card-end{border-radius:6px;border-color:var(--line2)}
 .card-meta .src{color:var(--ink)}
 .card-reason.hot{color:var(--accent)}
-.ql-filter-panel{border-top:0}
 .ql-thought-card .ql-preview-count{display:none}
 /* 保存と「残す」は上の帯と一覧の欄にあるので、束の上の2つは控えめに */
 .ql-save-entry .btn{background:transparent;border-color:transparent;color:var(--ink2);font-weight:600}
@@ -211,9 +210,9 @@
 }
 
 /* ---------- 触ったときの手ごたえ ---------- */
-.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button,.drawer-open,.strip-chip{transition:scale .12s ease}
+.btn,.ta,.item-fav,.item-more,#bottomAdd,.drawer-open,.strip-chip{transition:scale .12s ease}
 #ql-thought-fab{transition:opacity .16s ease,scale .16s ease,visibility .16s}
-:is(.btn,.ta,.item-fav,.item-more,#bottomAdd,.kinds button,.drawer-open,.strip-chip):active:not([disabled]){scale:.95}
+:is(.btn,.ta,.item-fav,.item-more,#bottomAdd,.drawer-open,.strip-chip):active:not([disabled]){scale:.95}
 .is-just-done .ql-task-check .tick{stroke-dasharray:14;animation:tick .28s .04s ease-out backwards}
 @keyframes tick{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
 .is-just-done .ql-task-done{animation:fadeDone .4s ease-out}
@@ -247,10 +246,6 @@ dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thou
 
 /* ---------- スマホ ---------- */
 @media (max-width:899px){
-  .seg{align-self:stretch;padding:0;gap:0;border-radius:0;background:transparent}
-  .seg button{height:auto;border-radius:0;color:var(--cabmuted);font-size:15px}
-  .seg button[aria-pressed="true"]{background:transparent;color:#fff;font-weight:700;box-shadow:inset 0 -4px 0 var(--key)}
-  .seg .n{font-family:var(--plate);font-size:13px;color:inherit}
   .drawer-clear:not([hidden]){color:var(--ink)}
   /* 黄色い札が、押した引き出しへ滑る */
   @supports (anchor-name:--a) and (left:anchor(--a left)){
@@ -271,8 +266,6 @@ dialog:is(#drawerSheet,#actionSheet,#catSheet,#refileSheet,#detailSheet,.ql-thou
   /* 選んでいるあいだは、下の操作の列に重なるので出さない */
   body:has(#manage:not([hidden]) #tidyBar:not([hidden])) .quick-sync-result.is-compact{display:none}
   .deck{padding-bottom:10px}
-  .kinds{gap:0}
-  .kinds button{padding:0 9px}
   .ql-now:not([hidden]){margin-top:10px}
   .lib-head:has(.ql-list-toggle:not([hidden])){padding:6px 16px 0;min-height:0;gap:0 8px}
   .lib-head .ql-list-toggle{order:5;flex:1 0 100%;margin:0;flex-wrap:nowrap}
