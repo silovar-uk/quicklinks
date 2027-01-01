@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "quicklinks-phrases-v1",
+  "quiz": true,
+  "lang": "ja",
+  "examples": [
+    {
+      "expression": "語源｜ジェンガ",
+      "sentence": "「ジェンガ」は何語で、どんな意味？",
+      "meaning": "スワヒリ語で「建てる」",
+      "translation": "考案者が子どもの頃から話していたスワヒリ語で名付けた。",
+      "tip": "家族で遊んだ木片はガーナの製材所で手に入れたもの。",
+      "url": "https://www.theguardian.com/artanddesign/2015/mar/30/how-we-made-jenga"
+    },
+    {
+      "expression": "言葉｜フランス語",
+      "sentence": "フランス語で「天使が通る」と言うのは、会話がどうなったとき？",
+      "meaning": "ふと会話が途切れ、沈黙が続いたとき",
+      "translation": "「天使が通る」は、会話の途中で長い沈黙が訪れた場面を表す。",
+      "tip": "同じ天使でも、être aux anges は「大喜びする」という意味。",
+      "url": "https://www.larousse.fr/dictionnaires/college/ange/1661"
+    },
+    {
+      "expression": "歴史｜北欧の王様",
+      "sentence": "デンマーク王ハーラル1世のあだ名が名前になった無線通信規格は？",
+      "meaning": "Bluetooth（ブルートゥース）",
+      "translation": "王が各地をまとめたように、異なる機器をつなぐという発想から。",
+      "tip": "ロゴは名前の頭文字HとBを表すルーン文字を重ねたもの。",
+      "url": "https://www.bluetooth.com/about-us/bluetooth-origin/"
+    },
+    {
+      "expression": "地名｜モン・サン・ミシェル",
+      "sentence": "モン・サン・ミシェルの「ミシェル」は、伝説で司教の夢に現れた誰を指す？",
+      "meaning": "大天使ミカエル",
+      "translation": "「ミシェル」はミカエルのフランス語名。",
+      "tip": "708年の伝説。当時の岩山はモン・トンブと呼ばれていた。",
+      "url": "https://www.ot-montsaintmichel.com/en/the-destination/towns-and-villages/avranches/"
+    },
+    {
+      "expression": "文化｜お年玉",
+      "sentence": "お年玉の由来の一説で、お正月に神様に供え、子どもたちに分けた食べ物は？",
+      "meaning": "お餅",
+      "translation": "お供えした餅には、特別な力が宿ると考えられた。",
+      "tip": "この説では「玉」を「魂（たま）」と結びつけている。",
+      "url": "https://www.saitama-jinjacho.or.jp/column/otoshi/"
+    },
+    {
+      "expression": "歴史｜国民栄誉賞",
+      "sentence": "1977年、国民栄誉賞を最初に受賞したのは誰？",
+      "meaning": "王貞治（おう さだはる）",
+      "translation": "受賞の理由はホームランの新記録達成。",
+      "tip": "記録達成は9月3日。表彰はわずか2日後の9月5日だった。",
+      "url": "https://www.cao.go.jp/others/jinji/kokumineiyosho/kokumineiyosho_ichiran.pdf#page=1"
+    },
+    {
+      "expression": "文化｜木魚",
+      "sentence": "江戸時代、日本に丸い木魚を伝えたとされる黄檗宗の僧は誰？",
+      "meaning": "隠元隆琦（いんげん りゅうき）",
+      "translation": "『新纂浄土宗大辞典』が紹介する伝承で、中国の魚版から発展したとされる。",
+      "tip": "魚の模様には、常に目覚めて修行せよとの戒めがあるという。",
+      "url": "https://jodoshuzensho.jp/daijiten/index.php/木魚"
+    },
+    {
+      "expression": "語源｜積み木のゲーム",
+      "sentence": "スワヒリ語で「建てる」を意味する、木片を抜いて上に積むゲームは？",
+      "meaning": "ジェンガ",
+      "translation": "考案者が子どもの頃から話していたスワヒリ語で名付けた。",
+      "tip": "家族で遊んだ木片はガーナの製材所で手に入れたもの。",
+      "url": "https://www.theguardian.com/artanddesign/2015/mar/30/how-we-made-jenga"
+    },
+    {
+      "expression": "言葉｜会話のひとこま",
+      "sentence": "会話が途切れて気まずい沈黙が続いた。フランス語の表現で、何が通る？",
+      "meaning": "天使（Un ange passe.）",
+      "translation": "「天使が通る」は、会話の途中で長い沈黙が訪れた場面を表す。",
+      "tip": "同じ天使でも、être aux anges は「大喜びする」という意味。",
+      "url": "https://www.larousse.fr/dictionnaires/college/ange/1661"
+    },
+    {
+      "expression": "歴史｜通信規格",
+      "sentence": "無線通信規格Bluetoothの名の由来になったデンマーク王は誰？",
+      "meaning": "ハーラル1世（青歯王）",
+      "translation": "王が各地をまとめたように、異なる機器をつなぐという発想から。",
+      "tip": "ロゴは名前の頭文字HとBを表すルーン文字を重ねたもの。",
+      "url": "https://www.bluetooth.com/about-us/bluetooth-origin/"
+    },
+    {
+      "expression": "地名｜フランスの名所",
+      "sentence": "司教オベールが大天使ミカエルのお告げで礼拝堂を建てたと伝わる、フランスの名所は？",
+      "meaning": "モン・サン・ミシェル",
+      "translation": "「ミシェル」はミカエルのフランス語名。",
+      "tip": "708年の伝説。当時の岩山はモン・トンブと呼ばれていた。",
+      "url": "https://www.ot-montsaintmichel.com/en/the-destination/towns-and-villages/avranches/"
+    },
+    {
+      "expression": "文化｜正月の贈り物",
+      "sentence": "神様にお供えした餅を子どもに分けたのが始まりという説がある、お正月の贈り物は？",
+      "meaning": "お年玉",
+      "translation": "お供えした餅には、特別な力が宿ると考えられた。",
+      "tip": "この説では「玉」を「魂（たま）」と結びつけている。",
+      "url": "https://www.saitama-jinjacho.or.jp/column/otoshi/"
+    },
+    {
+      "expression": "歴史｜野球と表彰",
+      "sentence": "1977年、王貞治がホームラン新記録の功績で第1号となった賞は？",
+      "meaning": "国民栄誉賞",
+      "translation": "受賞の理由はホームランの新記録達成。",
+      "tip": "記録達成は9月3日。表彰はわずか2日後の9月5日だった。",
+      "url": "https://www.cao.go.jp/others/jinji/kokumineiyosho/kokumineiyosho_ichiran.pdf#page=1"
+    },
+    {
+      "expression": "文化｜お寺の道具",
+      "sentence": "江戸時代に隠元が伝えたとされる、読経のときにたたく中が空洞の丸い仏具は？",
+      "meaning": "木魚（もくぎょ）",
+      "translation": "『新纂浄土宗大辞典』が紹介する伝承で、中国の魚版から発展したとされる。",
+      "tip": "魚の模様には、常に目覚めて修行せよとの戒めがあるという。",
+      "url": "https://jodoshuzensho.jp/daijiten/index.php/木魚"
+    }
+  ]
+}

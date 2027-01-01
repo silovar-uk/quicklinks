@@ -3,7 +3,7 @@
 const QLPhrases = (() => {
   const clean = x => typeof x === 'string' ? x.trim() : '';
   const norm = s => clean(s).normalize('NFKC').replace(/\s+/g,' ').toLowerCase();
-  const key = p => JSON.stringify([p.lang.split('-')[0],norm(p.expression)]);
+  const key = p => JSON.stringify([p.quiz ? "quiz" : p.lang.split('-')[0],norm(p.quiz?p.examples[0].sentence:p.expression)]);
   const exampleKey = e => JSON.stringify([e.url,norm(e.sentence)]);
   function example(x) {
     const e = {};
@@ -27,7 +27,7 @@ const QLPhrases = (() => {
     if (!lang || !expression || expression.length > 120 || !Array.isArray(x.examples) || !x.examples.length)
       throw Error('言語・表現・例文を確認してください');
     const rating = ['known','again'].includes(x.rating) ? x.rating : '';
-    return {lang,expression,examples:x.examples.map(example),rating,ratedAt:rating && Number.isFinite(x.ratedAt) ? x.ratedAt : 0};
+    return {lang,expression,...(x.quiz===true?{quiz:true}:{}),examples:x.examples.map(example),rating,ratedAt:rating && Number.isFinite(x.ratedAt) ? x.ratedAt : 0};
   }
   function field(x) {
     try { return {phrase:normalize(x)}; } catch { return {}; }
@@ -46,18 +46,19 @@ const QLPhrases = (() => {
   }
   function card(item,i,cur,n=0) {
     const p=item.phrase, e=p.examples[n], count=p.examples.length;
-    const label=p.rating==='known'?'覚えた':p.rating==='again'?'復習中':'例文';
+    const label=p.rating==='known'?'覚えた':p.rating==='again'?'復習中':p.quiz?'クイズ':'例文';
     const side = answer => `<div class="ph-side${answer?' ph-back':''}"${answer?' inert aria-hidden="true"':''}>
       <div class="ph-head"><b>${escapeHtml(p.expression)}</b>
       ${count>1?`<button type="button" data-ph="next" aria-label="次の例文">${n+1}/${count} ›</button>`:''}
       <small>${label}</small><button type="button" data-more aria-label="解説・出典">•••</button></div>
       <button class="ph-face" type="button" data-ph="flip" aria-expanded="${answer}">
         <span lang="${escapeHtml(p.lang)}">${sentence(e)}</span>
-        ${answer?`<span class="ph-ja"><strong>${escapeHtml(e.meaning)}</strong>${escapeHtml(e.translation)}</span>`:''}
+        ${answer?`<span class="ph-ja"><strong>${escapeHtml(e.meaning)}</strong>${escapeHtml(e.translation)}${p.quiz&&e.tip?`<span style="display:block;margin-top:5px;color:#125f4d">豆知識　${escapeHtml(e.tip)}</span>`:""}</span>`:''}
       </button>
-      <div class="ph-foot"><button type="button" data-ph="play" aria-label="例文を読み上げる">▶ 全文</button>
+      <div class="ph-foot"><button type="button" data-ph="play" aria-label="${p.quiz?'問題':'例文'}を読み上げる">▶ ${p.quiz?"問題":"全文"}</button>
+      ${answer&&p.quiz?`<a style="font-size:13px;color:#125f4d;white-space:nowrap" href="${escapeHtml(e.url)}" target="_blank" rel="noopener">出典↗</a>`:""}
       ${answer?`<button type="button" data-ph="again">まだ</button><button type="button" data-ph="known">覚えた</button>`:
-        '<button type="button" data-ph="flip">意味を見る</button>'}
+        `<button type="button" data-ph="flip">${p.quiz?"答えを見る":"意味を見る"}</button>`}
       </div></div>`;
     return `<article class="card phrase-card${i===cur?' is-current':''}" data-index="${i}" data-id="${escapeHtml(item.id)}" data-example="${n}" aria-label="${i+1}枚目">
       <div class="ph-turn">${side(false)}${side(true)}</div>
@@ -91,7 +92,7 @@ const QLPhrases = (() => {
       ${p.examples.map((e,i)=>`<section class="d-sec ph-example">
         <h3>${escapeHtml(e.meaning)}</h3><b lang="${escapeHtml(p.lang)}">${sentence(e)}</b>
         <p>${escapeHtml(e.translation)}</p>${e.tip?`<p>${escapeHtml(e.tip)}</p>`:''}
-        <button class="btn" type="button" data-say="${i}">▶ 例文</button>
+        <button class="btn" type="button" data-say="${i}">▶ ${p.quiz?"問題":"例文"}</button>
         <a class="btn" target="_blank" rel="noopener" href="${escapeHtml(e.url)}">出典を開く ↗</a>
         ${e.extra?`<h3>仕事で使うなら</h3><b lang="${escapeHtml(p.lang)}">${escapeHtml(e.extra)}</b><p>${escapeHtml(e.extraJa)}</p>
         <button class="btn" type="button" data-say="${i}" data-extra>▶ 応用例</button>`:''}</section>`).join('')}
