@@ -739,27 +739,33 @@ dialog.top{margin:calc(12px + env(safe-area-inset-top,0px)) auto auto;width:min(
 .list-more .btn{min-height:44px;padding:0 20px}
 
 /* 引き出しのおすすめ:題名・説明に名前が含まれるものを、札の上に最大3つ。高さは中身によらず同じにして、下の札を動かさない */
-.sug{display:grid;gap:4px}
+/* 下の一覧と見分けるため、おすすめがあるときだけ濃い棚色の台に載せる。出ていないときは控えめに(余白は同じ) */
+.sug{display:grid;gap:6px;margin:2px -8px 8px;padding:8px 8px 10px;border-radius:10px}
+.sug:has(.tag){background:var(--cab)}
+:is(.sug:has(.tag),.hand-sug:has(button)) .sug-label{color:var(--key)}
 .sug[hidden]{display:none}
-.sug-label{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.sug-label{color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
 .sug-row{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-height:34px;min-width:0}
 .sug-empty{color:var(--muted);font-size:12px;line-height:1.4}
-.sug .tag{flex:0 1 auto;min-width:0}
+.sug .tag{flex:0 1 auto;min-width:0;border-color:transparent}
 .sug .tag .nm{flex:0 1 auto}
 .sug .why{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:11px;font-weight:500}
-.sug .tag[aria-pressed="true"]{border-color:var(--accent);background:var(--tint);color:var(--accent)}
+.sug .tag[aria-pressed="true"]{border-color:var(--key);background:var(--key);color:var(--onkey)}
+.sug .tag[aria-pressed="true"] :is(.nm,.why){color:var(--onkey)}
+:is(.sug,.hand-sug) button:focus-visible{outline-color:var(--key)}
 @media (max-width:899px){
   .sug-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-height:54px}
   .sug-empty{grid-column:1/-1;font-size:13px}
-  .sug .tag{height:54px;min-height:54px;padding:5px 8px}
+  .sug .tag{height:54px;min-height:54px;padding:5px 8px;font-size:15px}
   .sug .tag .nm,.sug .why{max-width:100%}
   .sug .why{color:var(--tx,var(--ink2))}
 }
 @media (max-width:899px){
   .hand-sug{display:flex;align-items:center;gap:8px;min-height:56px;overflow-x:auto;padding:6px 16px;border-top:1px solid var(--line);background:var(--paper);scrollbar-width:none}
+  .hand-sug:has(button){background:var(--cab);border-top-color:var(--cab)}
   .hand-sug::-webkit-scrollbar{display:none}
-  .hand-sug button{flex:0 0 auto;min-height:44px;padding:0 14px;border:1px solid var(--accent);border-radius:999px;background:var(--sheet);font-size:15px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-  .hand-sug small{color:var(--ink2);font-size:11px}
+  .hand-sug button{flex:0 0 auto;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:var(--sheet);font-size:15px;font-weight:700;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .hand-sug small{color:var(--ink2);font-size:11px;font-weight:500}
 }
 
 .org-row .nm{padding-block:4px}
