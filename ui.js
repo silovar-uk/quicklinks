@@ -1829,6 +1829,13 @@ function applyDiff() {
   $('fDiff').hidden = true;
   toast('フォームに反映しました。自分メモはそのままです');
 }
+// 編集のときは自分メモをいちばん上に出す。新しく保存するときは「詳細を追加」の中に置く
+function placeNoteField(editing) {
+  const note = $('fNoteField');
+  if (editing) $('linkForm').prepend(note);
+  else $('fFavField').before(note);
+  $('fDetailsHint').textContent = editing ? 'タイトル・お気に入り' : 'タイトル・自分メモ・お気に入り';
+}
 function handleBookmarklet(bm) {
   const dup = state.items.find(i => !i.phrase && canonicalUrl(i.url) === canonicalUrl(bm.url));
   if (!dup) {
@@ -1837,7 +1844,7 @@ function handleBookmarklet(bm) {
     setStatus('ok', '<span class="grow">表示中のページからタイトルと説明を受け取りました。自分メモは別に残せます。</span>');
     return;
   }
-  F.mode = 'edit'; F.id = dup.id; $('fFav').checked = isFavorite(dup); setCat(dup.projectName);
+  F.mode = 'edit'; F.id = dup.id; placeNoteField(true); $('fFav').checked = isFavorite(dup); setCat(dup.projectName);
   $('fTitle').value = dup.title; $('fNote').value = dup.note;
   F.video=normalizeVideo(dup.video,dup.url);
   F.xAccount=xAccountForItem(dup);
@@ -1863,6 +1870,7 @@ function openLinkSheet({ mode = 'add', id = null, url = '', bm = null, initialCa
   $('fPaste').hidden = mode === 'edit';
   $('fPaste').textContent = hand() ? 'コピーしたURLを貼る' : '貼る';
   $('linkSheet').classList.toggle('is-add', mode === 'add');
+  placeNoteField(mode === 'edit');
   // URLが入っていれば、URL欄はたたんでページの札だけを見せる(同じURLを2回見せない)
   $('fUrlField').hidden = /^https?:\/\//.test($('fUrl').value.trim());
   setDetailsOpen(mode === 'edit');

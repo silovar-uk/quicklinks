@@ -396,6 +396,23 @@ const checks = [
     assert.equal((await itemsOf(page, url))[0].note, 'あとで読む理由'); await context.close();
   }),
 
+  check('P3', '編集では自分メモがいちばん上に出て、直して保存できる。次に＋を開くと「詳細を追加」の中に戻る', async b => {
+    for (const [viewport, extra] of [[SE, mobile], [PC, {}]]) {
+      const { page, context } = await open(b, viewport, extra);
+      await page.evaluate(() => openLinkSheet({ mode: 'edit', id: 'link-0' }));
+      await page.locator('#linkSheet[open]').waitFor();
+      const at = await page.evaluate(() => ({ first: document.querySelector('#linkForm').firstElementChild.id, scroll: document.querySelector('#linkForm').scrollTop }));
+      assert.deepEqual(at, { first: 'fNoteField', scroll: 0 });
+      if (process.env.QA_SHOT) await page.screenshot({ path: `${process.env.QA_SHOT}-${viewport.width}.png` });
+      await page.locator('#fNote').fill('上で直したメモ'); await page.locator('#fSave').click();
+      await page.waitForFunction(() => !document.querySelector('#linkSheet').open);
+      assert.equal(await page.evaluate(() => find('link', 'link-0').note), '上で直したメモ');
+      await page.evaluate(() => openLinkSheet());
+      assert.equal(await page.evaluate(() => !!document.querySelector('#fDetails #fNoteField')), true);
+      assert.equal(await page.locator('#fNote').inputValue(), ''); await context.close();
+    }
+  }),
+
   // P4 離「＋で、もう貼れている」
   check('P4', 'スマホの＋は、押したその場でクリップボードを読む。URLならページの札が出て、そのまま引き出しを押せる(＋・ペースト・引き出しの3手。キーボードは一度も出ない)', async () => {
     await eachEngine(async (b, name) => {
